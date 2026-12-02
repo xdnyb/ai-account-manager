@@ -1,0 +1,1 @@
+ALTER TABLE "Handoff" ADD COLUMN "assetId" INTEGER;

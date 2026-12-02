@@ -1,0 +1,80 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "sqlite"
+  url = env("DATABASE_URL")
+}
+model Employee {
+  id Int @id @default(autoincrement())
+  name String
+  email String? @unique
+  inviteDigest String? @unique
+  inviteExpires DateTime?
+  role String @default("employee")
+  employment String @default("在职")
+  passwordHash String?
+  sessions Session[]
+  requests ToolRequest[]
+  assignments Handoff[]
+  accounts AiAccount[]
+}
+model AiAccount {
+  id Int @id @default(autoincrement())
+  code String? @unique
+  feeCents Int @default(0)
+  due String @default("")
+  provider String @default("")
+  device String @default("")
+  platform String
+  label String
+  employeeId Int?
+  employee Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+}
+
+model Session {
+  digest String @id
+  employeeId Int
+  user Employee @relation(fields:[employeeId], references:[id], onDelete:Cascade)
+  expires DateTime
+}
+model Handoff {
+  id Int @id @default(autoincrement())
+  kind String @default("general")
+  assetId Int?
+  title String
+  account String
+  employeeId Int
+  assignee Employee @relation(fields:[employeeId], references:[id])
+  state String @default("待处理")
+  result String @default("")
+  review String @default("")
+  version Int @default(0)
+  created DateTime @default(now())
+  createdBy String
+  reviewedBy String @default("")
+}
+
+model ToolRequest {
+  id Int @id @default(autoincrement())
+  employeeId Int
+  applicant Employee @relation(fields: [employeeId], references: [id])
+  tool String
+  reason String
+  created DateTime @default(now())
+  @@index([employeeId, id])
+}
+
+model Payment {
+  id Int @id @default(autoincrement())
+  accountId Int
+  code String
+  tool String
+  owner String
+  employeeId Int?
+  cents Int
+  paidOn String
+  cycle String
+  @@unique([accountId,cycle])
+  @@index([paidOn])
+}
