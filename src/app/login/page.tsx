@@ -8,9 +8,9 @@ import { login, quickLogin, forgetLogin } from "../actions";
 export default async function Login({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; activated?: string }>;
+  searchParams: Promise<{ error?: string }>;
 }) {
-  const { error, activated } = await searchParams;
+  const { error } = await searchParams;
   const [remembered, accounts] = await Promise.all([
     rememberedUser(),
     localTestLogins(),
@@ -30,10 +30,7 @@ export default async function Login({
       </section>
       <section className="loginform">
         <h2>登录工作台</h2>
-        {activated && (
-          <p role="status">账号已激活，可以使用工号和刚设置的密码登录。</p>
-        )}
-        {remembered && (
+        {!accounts.length && remembered && (
           <div className="saved-login">
             <form action={quickLogin}>
               <Submit>以 {remembered.name} 身份继续</Submit>
@@ -50,7 +47,9 @@ export default async function Login({
               (remembered && employeeNumber(remembered.id)) || undefined
             }
           />
-          {error && <p role="alert">登录失败，请检查工号、密码或账号状态。</p>}
+          {error && (
+            <p role="alert">登录失败，请检查当前登录身份或账号状态。</p>
+          )}
           <Submit>登录工作台</Submit>
         </form>
       </section>

@@ -2,7 +2,9 @@ import { employeeNumber } from "./employee-number";
 import { db } from "./session";
 export async function ledger(employeeId?: number) {
   const accounts = await db.aiAccount.findMany({
-    where: { employeeId },
+    where: employeeId
+      ? { OR: [{ employeeId }, { shared: { some: { employeeId } } }] }
+      : {},
     include: { employee: { select: { name: true, email: true } } },
     orderBy: { id: "asc" },
   });
@@ -17,7 +19,7 @@ export async function ledger(employeeId?: number) {
     ownerNumber: a.employeeId ? employeeNumber(a.employeeId) : "",
     ownerId: a.employeeId,
     ownerEmail: a.employee?.email ?? "",
-    device: a.device,
+    device: employeeId && a.employeeId !== employeeId ? "" : a.device,
     provider: a.provider,
   }));
 }

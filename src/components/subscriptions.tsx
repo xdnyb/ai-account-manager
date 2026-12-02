@@ -44,13 +44,11 @@ export function Spend({ rows }: { rows: Account[] }) {
 export function Subscriptions({
   employee,
   rows,
-  tools,
   base,
   initialFilter,
 }: {
   employee: boolean;
   rows: Account[];
-  tools: boolean;
   base: string;
   initialFilter: string;
 }) {
@@ -68,97 +66,73 @@ export function Subscriptions({
   return (
     <>
       <Spend rows={rows} />
-      {tools ? (
-        <div className="tool-grid">
-          {byTool(rows).map((g) => (
-            <section key={g.name}>
-              <small>{g.items[0].provider}</small>
-              <h2>{g.name}</h2>
-              <p>月度费用 · {g.items.length} 个账号</p>
-              <strong>{money(g.total)}</strong>
-              {g.items.map((a) => (
-                <Link
-                  className="tool-entry"
-                  href={base + "?view=accounts&id=" + a.id}
-                  key={a.id}
-                >
-                  {a.id} · {a.plan}
-                  <b>{money(a.fee)}</b>
-                  <ChevronRight size={14} />
-                </Link>
-              ))}
-            </section>
+      <section>
+        <div className="register-head">
+          <h2>账号订阅明细</h2>
+          <label>
+            <Search size={17} />
+            <input
+              aria-label="搜索账号"
+              placeholder="搜索账号、工具或使用人"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+        </div>
+        <div className="filters">
+          {["全部", "使用中", "即将续费", "闲置"].map((f) => (
+            <button
+              key={f}
+              aria-pressed={filter === f}
+              onClick={() => setFilter(f)}
+            >
+              {f}
+            </button>
           ))}
         </div>
-      ) : (
-        <section>
-          <div className="register-head">
-            <h2>账号订阅明细</h2>
-            <label>
-              <Search size={17} />
-              <input
-                aria-label="搜索账号"
-                placeholder="搜索账号、工具或使用人"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </label>
-          </div>
-          <div className="filters">
-            {["全部", "使用中", "即将续费", "闲置"].map((f) => (
-              <button
-                key={f}
-                aria-pressed={filter === f}
-                onClick={() => setFilter(f)}
-              >
-                {f}
-              </button>
-            ))}
-          </div>
-          {matches.map((a) => (
-            <div key={a.id} className="account-line">
-              <div>
-                <small>{a.id}</small>
-                <h3>
-                  <Link
-                    className="account-primary"
-                    href={relationUrl(base, "accounts", a.id)}
-                  >
-                    {a.name} {a.plan}
+        {matches.map((a) => (
+          <div key={a.id} className="account-line">
+            <div>
+              <small>{a.id}</small>
+              <h3>
+                <Link
+                  className="account-primary"
+                  href={relationUrl(base, "accounts", a.id)}
+                >
+                  {a.name} {a.plan}
+                </Link>
+              </h3>
+              <small>
+                {a.owner && !employee ? (
+                  <Link href={relationUrl(base, "people", a.ownerNumber)}>
+                    {a.owner}
                   </Link>
-                </h3>
-                <small>
-                  {a.owner && !employee ? (
-                    <Link href={relationUrl(base, "people", a.ownerNumber)}>
-                      {a.owner}
-                    </Link>
-                  ) : (
-                    a.owner || "待分配"
-                  )}{" "}
-                  ·{" "}
-                  {a.device ? (
-                    <Link href={relationUrl(base, "devices", a.device)}>
-                      1 台设备 ›
-                    </Link>
-                  ) : (
-                    "0 台设备"
-                  )}
-                </small>
-              </div>
-              <div>
-                <em>{status(a)}</em>
-                <small>{a.renew || "未登记"} 续费</small>
-              </div>
-              <strong>
-                {money(a.fee)}
-                <small>/ 月</small>
-              </strong>
-              <ChevronRight size={16} aria-hidden />
+                ) : (
+                  a.owner || "待分配"
+                )}{" "}
+                ·{" "}
+                {a.device ? (
+                  <Link href={relationUrl(base, "devices", a.device)}>
+                    1 台设备 ›
+                  </Link>
+                ) : (
+                  "0 台设备"
+                )}
+              </small>
             </div>
-          ))}
-          {!matches.length && <p role="status">没有匹配的账号。</p>}
-        </section>
-      )}
+            <div>
+              <em>{status(a)}</em>
+              <small>{a.renew || "未登记"} 续费</small>
+            </div>
+            <strong>
+              {money(a.fee)}
+              <small>/ 月</small>
+            </strong>
+            <ChevronRight size={16} aria-hidden />
+          </div>
+        ))}
+        {!matches.length && <p role="status">没有匹配的账号。</p>}
+      </section>
     </>
   );
 }
@@ -194,7 +168,7 @@ export function AccountDetail({
         {[
           ["基本信息", "公司订阅 · 公司付款", status(a)],
           ["使用人员", a.owner || "待分配", ""],
-          ["登记设备", a.device || "暂无登记设备", ""],
+          ["账号关联设备", a.device || "暂无账号关联设备", ""],
         ].map(([title, value, note]) => (
           <div className="detail-line" key={title}>
             <b>{title}</b>
@@ -202,7 +176,7 @@ export function AccountDetail({
               <Link href={relationUrl(base, "people", a.ownerNumber)}>
                 {value} ›
               </Link>
-            ) : title === "登记设备" && a.device ? (
+            ) : title === "账号关联设备" && a.device ? (
               <Link href={relationUrl(base, "devices", a.device)}>
                 {value} ›
               </Link>

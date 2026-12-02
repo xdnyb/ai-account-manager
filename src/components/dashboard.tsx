@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { AdminStatement } from "./admin-statement";
+import { requestUrl } from "@/lib/request-url";
+import { money, monthly } from "@/lib/mock";
 import styles from "./admin-home.module.css";
 import {
   LayoutDashboard,
@@ -12,9 +13,8 @@ import {
   LogOut,
   KeyRound,
   ChevronRight,
-  CalendarDays,
 } from "lucide-react";
-import { Spend, Subscriptions, AccountDetail } from "./subscriptions";
+import { Subscriptions, AccountDetail } from "./subscriptions";
 import { status } from "@/lib/mock";
 import { Brand } from "./brand";
 import { ledger } from "@/lib/ledger";
@@ -31,23 +31,24 @@ const icons = {
   tasks: ClipboardList,
   settings: Settings,
   request: Boxes,
-  tools: Boxes,
 };
 import { currentUser, db } from "@/lib/session";
 import { logout } from "@/app/actions";
 import { redirect } from "next/navigation";
 import { Relation } from "./relations";
-import { ToolRequests } from "./tool-requests";
+import { ToolRequests, IssuedComputers } from "./tool-requests";
 import { Handoffs } from "./handoffs";
 export async function Dashboard({
   view = "overview",
   id,
   error,
+  receipt,
   filter = "全部",
 }: {
   view?: string;
   id?: string;
   error?: string;
+  receipt?: string;
   filter?: string;
 }) {
   const user = await currentUser();
@@ -57,6 +58,9 @@ export async function Dashboard({
   const current = links.find(([key]) => key === view);
   const base = "/workspace";
   if (employee && view === "people") redirect(base + "?view=accounts");
+  if (!employee && view === "tools") redirect(base + "?view=accounts");
+  if (!employee && view === "request")
+    redirect(base + "?view=tasks&filter=requests");
   if (!current) redirect(base);
   const href = (key: string) =>
     key === "overview" ? base : base + "?view=" + key;
@@ -71,6 +75,15 @@ export async function Dashboard({
     include: { assignee: { select: { name: true } } },
     orderBy: { id: "desc" },
   });
+  const requests =
+    !employee && view === "overview"
+      ? await db.toolRequest.findMany({
+          where: { state: "待处理" },
+          include: { applicant: { select: { name: true } } },
+          orderBy: { id: "desc" },
+        })
+      : [];
+  const totalPending = pending.length + requests.length;
   const selected = rows.find((a) => a.id === id);
   const role = employee ? "普通员工" : "管理员";
   return (
@@ -116,9 +129,7 @@ export async function Dashboard({
       <main key={[current[0], id, filter].join("/")} id="overview">
         <div
           className={
-            current[0] === "overview" && !employee
-              ? `content ${styles.home}`
-              : "content"
+            current[0] === "overview" ? `content ${styles.home}` : "content"
           }
         >
           {current[0] !== "overview" ? (
@@ -129,42 +140,78 @@ export async function Dashboard({
                   {["request", "tasks"].includes(view)
                     ? "工作记录"
                     : view === "settings"
-                      ? "示例台账"
-                      : "团队台账"}
+                      ? "操作留痕"
+                      : employee
+                        ? "仅本人可见"
+                        : "团队台账"}
                 </small>
               </div>
-              {!employee && view === "accounts" && (
-                <AccountOperations account={selected} error={error} />
-              )}
               {view === "costs" ? (
-                <Costs month={filter} />
+                <Costs month={filter} dimension={id} />
               ) : view === "people" && !id ? (
-                <Staff error={error} />
+                <Staff error={error} receipt={receipt} />
               ) : current[0] === "request" ? (
                 <ToolRequests user={user} error={error} receipt={id} />
               ) : view === "tasks" ? (
-                <Handoffs user={user} id={id} error={error} />
+                <>
+                  {!employee && !id && (
+                    <nav aria-label="任务分类" className="filters">
+                      <Link
+                        className="px-3 py-2 aria-[current=page]:font-bold"
+                        aria-current={
+                          filter !== "requests" ? "page" : undefined
+                        }
+                        href={href("tasks")}
+                      >
+                        交接任务
+                      </Link>
+                      <Link
+                        className="px-3 py-2 aria-[current=page]:font-bold"
+                        aria-current={
+                          filter === "requests" ? "page" : undefined
+                        }
+                        href={href("tasks") + "&filter=requests"}
+                      >
+                        资源申请
+                      </Link>
+                    </nav>
+                  )}
+                  {!employee && filter === "requests" ? (
+                    <ToolRequests user={user} receipt={id} error={error} />
+                  ) : (
+                    <Handoffs user={user} id={id} error={error} />
+                  )}
+                </>
               ) : ["devices", "people"].includes(view) ? (
-                <Relation
-                  employee={employee}
-                  rows={rows}
-                  base={base}
-                  view={view}
-                  id={id}
-                />
+                <>
+                  {view === "devices" && (!id || id.startsWith("issued-")) && (
+                    <IssuedComputers
+                      id={id}
+                      employeeId={employee ? user.id : undefined}
+                    />
+                  )}
+                  {!(view === "devices" && id?.startsWith("issued-")) && (
+                    <Relation
+                      employee={employee}
+                      rows={rows}
+                      base={base}
+                      view={view}
+                      id={id}
+                    />
+                  )}
+                </>
               ) : current[0] === "accounts" && selected ? (
                 <AccountDetail
                   employee={employee}
                   account={selected}
                   base={base}
                 />
-              ) : ["accounts", "tools"].includes(current[0]) ? (
+              ) : current[0] === "accounts" ? (
                 <Subscriptions
                   employee={employee}
                   key={current[0] + filter}
                   rows={rows}
                   base={base}
-                  tools={current[0] === "tools"}
                   initialFilter={filter}
                 />
               ) : (
@@ -174,53 +221,98 @@ export async function Dashboard({
                   employee={employee}
                 />
               )}
+              {!employee && view === "accounts" && (
+                <AccountOperations account={selected} error={error} />
+              )}
             </>
           ) : (
             <>
-              <div className="heading">
-                <div>
-                  <h1>{employee ? "员工工作台" : "管理员工作台"}</h1>
-                  <p>
-                    {employee
-                      ? "查看分配给你的工具账号与待办事项。"
-                      : "查看团队 AI 账号、费用与待处理事项。"}
-                  </p>
-                </div>
-                <small>
-                  <CalendarDays size={15} /> 团队台账
-                </small>
-              </div>
-              {employee ? (
-                <Spend rows={rows} />
-              ) : (
-                <AdminStatement rows={rows} />
-              )}
-              <div className="overview-grid">
-                <section>
-                  <h2>工作空间概况</h2>
-                  <div className="counts">
-                    {[
-                      [
-                        employee ? "我的账号" : "团队账号",
-                        rows.length,
-                        "accounts",
-                      ],
-                      [
-                        employee ? "工具平台" : "已分配员工",
-                        employee
-                          ? new Set(rows.map((a) => a.name)).size
-                          : new Set(rows.map((a) => a.ownerId).filter(Boolean))
-                              .size,
-                        employee ? "accounts" : "people",
-                      ],
-                      ["待处理任务", pending.length, "tasks"],
-                    ].map(([label, value, target]) => (
-                      <Link href={href(String(target))} key={label}>
-                        <small>{label}</small>
-                        <b>{value}</b>
-                      </Link>
-                    ))}
+              <div className={styles.welcome}>
+                <div className={styles.profile}>
+                  <span aria-hidden="true">{user.name.slice(0, 1)}</span>
+                  <div>
+                    <small>欢迎回来，{user.name}</small>
+                    <h1>{employee ? "员工工作台" : "管理员工作台"}</h1>
                   </div>
+                </div>
+                <Link
+                  className={styles.primary}
+                  href={employee ? href("request") : requestUrl(true)}
+                >
+                  {employee ? "申请账号或电脑" : "处理资源申请"}{" "}
+                  <ChevronRight size={16} />
+                </Link>
+              </div>
+              <nav className={styles.metrics} aria-label="工作空间概况">
+                {[
+                  {
+                    label: employee ? "我的账号" : "团队账号",
+                    value: rows.length,
+                    target: "accounts",
+                    Icon: KeyRound,
+                  },
+                  {
+                    label: employee ? "工具平台" : "已分配员工",
+                    value: employee
+                      ? new Set(rows.map((a) => a.name)).size
+                      : new Set(rows.map((a) => a.ownerId).filter(Boolean))
+                          .size,
+                    target: employee ? "accounts" : "people",
+                    Icon: employee ? Boxes : Users,
+                  },
+                  {
+                    label: "月度订阅费用",
+                    value: money(monthly(rows)),
+                    target: employee ? "accounts" : "costs",
+                    Icon: Wallet,
+                  },
+                ].map(({ label, value, target, Icon }) => (
+                  <Link key={label} href={href(target)}>
+                    <div>
+                      <small>{label}</small>
+                      <strong>{value}</strong>
+                    </div>
+                    <Icon size={20} />
+                  </Link>
+                ))}
+              </nav>
+              <div className={styles.columns}>
+                <section>
+                  <h2>
+                    待处理事项 <sup>{totalPending}</sup>
+                  </h2>
+                  {!totalPending && <p>暂无待处理事项。</p>}
+                  {requests.map((r) => (
+                    <Link
+                      className="task"
+                      key={"request-" + r.id}
+                      href={requestUrl(true, r.id)}
+                    >
+                      <ClipboardList size={18} />
+                      <div>
+                        {r.tool}申请<small>申请人 · {r.applicant.name}</small>
+                      </div>
+                      <small data-review>待我处理 ›</small>
+                    </Link>
+                  ))}
+                  {pending.map((t) => (
+                    <Link
+                      className="task"
+                      key={t.id}
+                      href={href("tasks") + "&id=" + t.id}
+                    >
+                      <ClipboardList size={18} />
+                      <div>
+                        {t.title}
+                        <small>负责人 · {t.assignee.name}</small>
+                      </div>
+                      <small data-review={!employee && t.state === "待审核"}>
+                        {!employee && t.state === "待审核"
+                          ? "待我审核"
+                          : t.state}
+                      </small>
+                    </Link>
+                  ))}
                 </section>
                 <section>
                   <h2>需要关注</h2>
@@ -262,36 +354,6 @@ export async function Dashboard({
                     ))}
                 </section>
               </div>
-              <section>
-                <h2>
-                  待处理事项 <sup>{pending.length}</sup>
-                </h2>
-                {!pending.length && <p>暂无待处理事项。</p>}
-                {pending.map((t) => (
-                  <Link
-                    className="task"
-                    key={t.id}
-                    href={href("tasks") + "&id=" + t.id}
-                  >
-                    <ClipboardList size={18} />
-                    <div>
-                      {t.title}
-                      <small>负责人 · {t.assignee.name}</small>
-                    </div>
-                    <small data-review={!employee && t.state === "待审核"}>
-                      {!employee && t.state === "待审核" ? "待我审核" : t.state}
-                    </small>
-                  </Link>
-                ))}
-              </section>
-              {employee && (
-                <section id="request">
-                  <h2>申请 AI 工具</h2>
-                  <Link className="text-action" href={href("request")}>
-                    填写工具申请
-                  </Link>
-                </section>
-              )}
             </>
           )}
         </div>

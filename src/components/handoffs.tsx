@@ -1,3 +1,4 @@
+import { HandoffForm } from "./handoff-form";
 import { employeeNumber } from "@/lib/employee-number";
 import Link from "next/link";
 import { db } from "@/lib/session";
@@ -51,7 +52,11 @@ export async function Handoffs({
               )}
               {((!admin && ["待处理", "已退回"].includes(t.state)) ||
                 (admin && t.state === "待审核")) && (
-                <HandoffForm task={t} admin={admin} />
+                <HandoffForm
+                  task={t}
+                  admin={admin}
+                  recipients={people.filter((p) => p.id !== t.employeeId)}
+                />
               )}
             </>
           ) : (
@@ -111,35 +116,5 @@ export async function Handoffs({
         </>
       )}
     </>
-  );
-}
-
-export function HandoffForm({
-  task,
-  admin,
-  staff = false,
-}: {
-  task: { id: number; version: number };
-  admin: boolean;
-  staff?: boolean;
-}) {
-  return (
-    <form action={handoff} className="request-form mt-4">
-      {staff && <input type="hidden" name="origin" value="staff" />}
-      <input type="hidden" name="id" value={task.id} />
-      <input type="hidden" name="version" value={task.version} />
-      <label>
-        {admin ? "审核意见（退回时必填）" : "处理结果"}
-        <textarea required={!admin} maxLength={3000} rows={3} name="note" />
-      </label>
-      {admin ? (
-        <div className="flex gap-2">
-          <Submit operation="approve">审核通过</Submit>
-          <Submit operation="return">退回补充</Submit>
-        </div>
-      ) : (
-        <Submit operation="submit">提交管理员审核</Submit>
-      )}
-    </form>
   );
 }

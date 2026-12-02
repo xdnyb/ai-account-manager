@@ -6,13 +6,15 @@ export default async function Page({
     view?: string | string[];
     id?: string;
     error?: string;
+    receipt?: string;
     filter?: string;
   }>;
 }) {
-  const { view, id, filter, error } = await searchParams;
+  const { view, id, filter, error, receipt } = await searchParams;
   return (
     <Dashboard
       error={error}
+      receipt={receipt}
       id={id}
       filter={filter}
       view={typeof view === "string" ? view : "overview"}

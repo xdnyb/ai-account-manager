@@ -1,10 +1,13 @@
 "use server";
 import { redirect } from "next/navigation";
-import { randomBytes, scryptSync, randomUUID } from "node:crypto";
+import { record } from "@/lib/audit";
+import type { Prisma } from "@prisma/client";
+import { randomUUID } from "node:crypto";
 import { employeeNumber } from "@/lib/employee-number";
-import { currentUser, db, digest } from "@/lib/session";
+import { currentUser, db } from "@/lib/session";
 import { validDate, today } from "@/lib/dates";
 import { finishDeparture } from "@/lib/departure";
+import { staffReceipt } from "@/lib/staff-receipt";
 const text = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 async function admin() {
   const u = await currentUser();
@@ -14,48 +17,60 @@ async function admin() {
 const staff = "/workspace?view=people",
   assets = "/workspace?view=accounts";
 export async function addStaff(f: FormData) {
-  await admin();
+  const actor = await admin();
   const name = text(f, "name");
   if (!name || name.length > 80) redirect(staff + "&error=invalid");
-  await db.employee.create({ data: { name } });
-  redirect(staff);
+  const ids = [...new Set(f.getAll("initialAccount").map(Number))];
+  const person = await db.$transaction(async (tx) => {
+    const person = await tx.employee.create({ data: { name } });
+    const assigned = await tx.aiAccount.updateMany({
+      where: { id: { in: ids }, employeeId: null },
+      data: { employeeId: person.id },
+    });
+    if (assigned.count !== ids.length) redirect(staff + "&error=occupied");
+    await record(
+      tx,
+      actor,
+      "员工入职",
+      name +
+        " · " +
+        employeeNumber(person.id) +
+        (ids.length ? "，分配账号 ID " + ids.join("、") : ""),
+    );
+    return person;
+  });
+  redirect(staffReceipt(person.id, "created"));
 }
 
-export async function issueInvitation(id: number): Promise<string | null> {
-  await admin();
-  const token = randomBytes(32).toString("hex");
-  const issued = await db.employee.updateMany({
-    where: { id, role: "employee", employment: "在职", passwordHash: null },
-    data: {
-      inviteDigest: digest(token),
-      inviteExpires: new Date(Date.now() + 86400000),
-    },
+export async function grantShared(f: FormData) {
+  const actor = await admin();
+  const employeeId = Number(text(f, "employeeId")),
+    accountId = Number(text(f, "accountId"));
+  await db.$transaction(async (tx) => {
+    if (
+      !(await tx.employee.findFirst({
+        where: { id: employeeId, role: "employee", employment: "在职" },
+      }))
+    )
+      return;
+    if (!(await tx.aiAccount.findUnique({ where: { id: accountId } }))) return;
+    if (
+      await tx.sharedAccess.findUnique({
+        where: { employeeId_accountId: { employeeId, accountId } },
+      })
+    )
+      return;
+    await tx.sharedAccess.create({ data: { employeeId, accountId } });
+    await record(
+      tx,
+      actor,
+      "登记共用账号使用人",
+      "账号 ID " + accountId + " → " + employeeNumber(employeeId),
+    );
   });
-  return issued.count ? token : null;
+  redirect(staff + "#staff-" + employeeId);
 }
 
-export async function activate(f: FormData) {
-  const token = text(f, "token"),
-    password = String(f.get("password") ?? "");
-  if (!/^[a-f0-9]{64}$/.test(token)) redirect("/activate?error=invalid");
-  if (password.length < 10 || password.length > 128)
-    redirect("/activate?token=" + token + "&error=password");
-  const salt = randomBytes(16).toString("hex");
-  const changed = await db.employee.updateMany({
-    where: {
-      inviteDigest: digest(token),
-      inviteExpires: { gt: new Date() },
-      employment: "在职",
-      passwordHash: null,
-    },
-    data: {
-      passwordHash: salt + ":" + scryptSync(password, salt, 64).toString("hex"),
-      inviteDigest: null,
-      inviteExpires: null,
-    },
-  });
-  redirect(changed.count ? "/login?activated=1" : "/activate?error=invalid");
-}
 export async function offboard(f: FormData) {
   const u = await admin(),
     id = Number(text(f, "employeeId"));
@@ -89,9 +104,48 @@ export async function offboard(f: FormData) {
         },
       });
     }
+    const known = await tx.sharedAccess.findMany({
+      where: { OR: [{ employeeId: id }, { account: { employeeId: id } }] },
+    });
+    const rotations = await tx.aiAccount.findMany({
+      where: {
+        id: {
+          in: [
+            ...new Set([
+              ...known.map((v) => v.accountId),
+              ...f.getAll("rotate").map(Number),
+            ]),
+          ],
+        },
+      },
+    });
+    for (const a of rotations) {
+      await tx.handoff.create({
+        data: {
+          kind: "rotation",
+          assetId: a.id,
+          title: "确认共用账号已改密 · " + a.platform,
+          account: a.code ?? "DB-" + a.id,
+          employeeId: id,
+          createdBy: employeeNumber(u.id),
+          state: "待审核",
+        },
+      });
+    }
+    await record(
+      tx,
+      u,
+      "发起离职",
+      employeeNumber(id) +
+        " · " +
+        rows.length +
+        " 项账号退回，" +
+        rotations.length +
+        " 项改密确认",
+    );
     await finishDeparture(tx, id);
   });
-  redirect(staff);
+  redirect(staffReceipt(id, "departure"));
 }
 export async function changeAccount(f: FormData) {
   const u = await admin(),
@@ -110,7 +164,7 @@ export async function changeAccount(f: FormData) {
     (!validDate(date) || !/^\d{1,7}(\.\d{1,2})?$/.test(fee))
   )
     fail();
-  const saved = await db.$transaction(async (tx) => {
+  const apply = async (tx: Prisma.TransactionClient) => {
     if (op === "new" || op === "assign") {
       if (
         employeeId &&
@@ -192,6 +246,26 @@ export async function changeAccount(f: FormData) {
       return true;
     }
     return false;
+  };
+  const saved = await db.$transaction(async (tx) => {
+    const ok = await apply(tx);
+    if (ok)
+      await record(
+        tx,
+        u,
+        (
+          {
+            new: "登记账号",
+            assign: "分配账号",
+            return: "发起账号退回",
+            renew: "登记续费",
+          } as Record<string, string>
+        )[op],
+        (text(f, "code") || text(f, "platform") + " " + text(f, "plan")) +
+          (employeeId ? " → " + employeeNumber(employeeId) : "") +
+          (op === "renew" ? " · ¥" + fee : ""),
+      );
+    return ok;
   });
   if (!saved) fail();
   redirect(op === "return" ? "/workspace?view=tasks" : back);

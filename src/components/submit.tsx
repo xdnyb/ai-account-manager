@@ -4,11 +4,13 @@ import { Button } from "./ui/button";
 export function Submit({
   children,
   operation,
+  busyLabel,
 }: {
   children: React.ReactNode;
   operation?: string;
+  busyLabel?: string;
 }) {
-  const { pending } = useFormStatus();
+  const { pending, data } = useFormStatus();
   return (
     <Button
       disabled={pending}
@@ -16,7 +18,9 @@ export function Submit({
       value={operation}
       className="disabled:opacity-60"
     >
-      {pending ? "正在保存…" : children}
+      {pending && (!operation || data?.get("operation") === operation)
+        ? (busyLabel ?? "正在保存…")
+        : children}
     </Button>
   );
 }

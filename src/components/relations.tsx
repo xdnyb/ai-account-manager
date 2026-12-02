@@ -22,7 +22,8 @@ export function Relation({
   if (!id)
     return (
       <section>
-        <h2>{people ? "使用人员" : "登记设备"}</h2>
+        <h2>{people ? "使用人员" : "账号关联设备"}</h2>
+        {!people && <p>账号台账中手动记录的使用设备。</p>}
         {values.map((v) => (
           <Link className="attention" key={v} href={relationUrl(base, view, v)}>
             {v}
@@ -50,7 +51,7 @@ export function Relation({
       <h2>
         {people ? assigned[0].owner + " · " + assigned[0].ownerNumber : id}
       </h2>
-      <p>{people ? "登记设备" : "使用人员"}</p>
+      <p>{people ? "账号关联设备" : "使用人员"}</p>
       {[
         ...new Set(
           assigned

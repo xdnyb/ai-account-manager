@@ -1,76 +1,49 @@
-"use client";
-import { useState } from "react";
-import { getRegister } from "@/lib/workspace";
-
-export function ModulePanel({
+import { db } from "@/lib/session";
+export async function ModulePanel({
   view,
-  employee,
 }: {
   view: string;
   employee: boolean;
 }) {
-  const [query, setQuery] = useState("");
-  const [tab, setTab] = useState("操作日志");
-  const { columns, rows } = getRegister();
-  const matches = rows.filter((row) =>
-    row.join(" ").toLowerCase().includes(query.trim().toLowerCase()),
-  );
+  if (view !== "settings") return null;
+  const events = await db.auditEvent.findMany({ orderBy: { id: "desc" } });
   return (
     <section>
-      {view === "settings" && (
-        <div className="tabs">
-          {["操作日志", "系统设置"].map((item) => (
-            <button
-              key={item}
-              aria-pressed={tab === item}
-              onClick={() => setTab(item)}
-            >
-              {item}
-            </button>
-          ))}
-        </div>
-      )}
-      {view === "settings" && tab === "系统设置" ? (
-        <dl>
-          <dt>工作空间名称</dt>
-          <dd>账号管理中心</dd>
-          <dt>工作空间角色</dt>
-          <dd>管理员、普通员工</dd>
-        </dl>
+      <div className="flex justify-between items-center">
+        <h2>操作记录</h2>
+        <a className="text-action" href="/api/backup" download>
+          导出业务备份（JSON）
+        </a>
+      </div>
+      <p>管理员可查看团队记录。备份仅含业务数据，第三方密码无需录入。</p>
+      {!events.length ? (
+        <p>暂无操作记录。后续业务变更将在这里留痕。</p>
       ) : (
-        <>
-          <input
-            className="search"
-            aria-label="搜索当前列表"
-            type="search"
-            placeholder="搜索当前列表…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <div className="scroll">
-            <table>
-              <thead>
-                <tr>
-                  {columns.map((c) => (
-                    <th key={c}>{c}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {matches.map((row) => (
-                  <tr key={row[0]}>
-                    {row.map((v, i) => (
-                      <td key={columns[i]}>{v}</td>
-                    ))}
-                  </tr>
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                {["时间", "操作人", "操作", "对象与去向"].map((t) => (
+                  <th key={t}>{t}</th>
                 ))}
-              </tbody>
-            </table>
-          </div>
-          {!matches.length && (
-            <p role="status">没有匹配的记录，请调整搜索词。</p>
-          )}
-        </>
+              </tr>
+            </thead>
+            <tbody>
+              {events.map((e) => (
+                <tr key={e.id}>
+                  <td>
+                    {e.created.toLocaleString("zh-CN", {
+                      timeZone: "Asia/Shanghai",
+                    })}
+                  </td>
+                  <td>{e.actor}</td>
+                  <td>{e.action}</td>
+                  <td>{e.detail}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );

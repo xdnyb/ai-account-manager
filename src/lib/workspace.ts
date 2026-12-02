@@ -1,8 +1,6 @@
 export const adminViews = {
   overview: "工作台",
   accounts: "账号管理",
-  tools: "工具管理",
-  request: "工具申请",
   people: "员工管理",
   devices: "设备管理",
   costs: "费用管理",
@@ -14,7 +12,7 @@ export const employeeViews = {
   accounts: "我的 AI 账号",
   devices: "我的设备",
   tasks: "待处理事项",
-  request: "申请 AI 工具",
+  request: "申请账号或电脑",
 };
 export function getRegister() {
   return {

@@ -1,0 +1,1 @@
+CREATE TABLE "SharedAccess" ("employeeId" INTEGER NOT NULL REFERENCES "Employee"("id") ON DELETE CASCADE, "accountId" INTEGER NOT NULL REFERENCES "AiAccount"("id") ON DELETE CASCADE, PRIMARY KEY("employeeId","accountId"));

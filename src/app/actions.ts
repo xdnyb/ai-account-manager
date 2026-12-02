@@ -3,10 +3,15 @@ import { db, currentUser, digest, rememberedUser } from "@/lib/session";
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { record } from "@/lib/audit";
+import { computerNumbers } from "@/lib/computer-numbers";
+import { Prisma } from "@prisma/client";
+import { requestUrl } from "@/lib/request-url";
 import { ledger } from "@/lib/ledger";
 import { finishDeparture } from "@/lib/departure";
 import { employeeId, employeeNumber } from "@/lib/employee-number";
 import { localTestEnabled } from "@/lib/test-logins";
+import { staffReceipt } from "@/lib/staff-receipt";
 const field = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 export async function login(form: FormData) {
   const testNumber = field(form, "testNumber");
@@ -122,8 +127,22 @@ export async function handoff(form: FormData) {
       }))
     )
       redirect(base + "&error=1");
-    const task = await db.handoff.create({
-      data: { title, account, employeeId, createdBy: employeeNumber(user.id) },
+    const task = await db.$transaction(async (tx) => {
+      const task = await tx.handoff.create({
+        data: {
+          title,
+          account,
+          employeeId,
+          createdBy: employeeNumber(user.id),
+        },
+      });
+      await record(
+        tx,
+        user,
+        "发起交接",
+        title + " · " + account + " → " + employeeNumber(employeeId),
+      );
+      return task;
     });
     redirect(base + "&id=" + task.id);
   }
@@ -140,6 +159,23 @@ export async function handoff(form: FormData) {
   if (!(submit || approve || revise) || (!approve && !note))
     redirect(reviewError);
   const changed = await db.$transaction(async (tx) => {
+    const current = await tx.handoff.findUnique({ where: { id } });
+    if (
+      current?.kind === "rotation" &&
+      (!approve || field(form, "rotated") !== "on")
+    )
+      return { count: 0 };
+    const recipient = approve ? Number(field(form, "recipient")) : 0;
+    if (
+      recipient &&
+      (!approve ||
+        current?.kind !== "return" ||
+        recipient === current.employeeId ||
+        !(await tx.employee.findFirst({
+          where: { id: recipient, employment: "在职", role: "employee" },
+        })))
+    )
+      return { count: 0 };
     const changed = await tx.handoff.updateMany({
       where: {
         id,
@@ -160,29 +196,154 @@ export async function handoff(form: FormData) {
       if (task.kind === "return") {
         await tx.aiAccount.update({
           where: { id: task.assetId!, employeeId: task.employeeId },
-          data: { employeeId: null, device: "" },
+          data: { employeeId: recipient || null, device: "" },
         });
         await finishDeparture(tx, task.employeeId);
       }
     }
+    if (changed.count && current) {
+      if (current.kind === "rotation") {
+        await tx.sharedAccess.deleteMany({
+          where: {
+            employeeId: current.employeeId,
+            accountId: current.assetId!,
+          },
+        });
+        await finishDeparture(tx, current.employeeId);
+      }
+      await record(
+        tx,
+        user,
+        current.kind === "rotation"
+          ? "确认共用账号已改密"
+          : submit
+            ? "提交交接结果"
+            : approve
+              ? "通过交接审核"
+              : "退回交接",
+        current.account +
+          " · " +
+          employeeNumber(current.employeeId) +
+          (approve && current.kind === "return"
+            ? " → " + (recipient ? employeeNumber(recipient) : "公司账号池")
+            : ""),
+      );
+    }
     return changed;
   });
+  if (fromStaff && changed.count) {
+    const task = await db.handoff.findUniqueOrThrow({
+      where: { id },
+      select: { employeeId: true },
+    });
+    redirect(staffReceipt(task.employeeId, approve ? "approved" : "returned"));
+  }
   redirect(changed.count ? destination : reviewError);
 }
 
 export async function submitToolRequest(form: FormData) {
   const user = await currentUser();
   if (user.role !== "employee") redirect("/workspace?view=request");
-  const tool = field(form, "tool"),
-    reason = field(form, "reason");
+  const selection = field(form, "tool");
+  const computer = selection === "device:computer";
+  const tool = computer ? "电脑" : selection;
+  const reason = field(form, "reason");
   if (
-    !(await db.aiAccount.findFirst({ where: { platform: tool } })) ||
+    user.employment !== "在职" ||
+    (!computer &&
+      !(await db.aiAccount.findFirst({ where: { platform: tool } }))) ||
     !reason ||
     reason.length > 3000
   )
-    redirect("/workspace?view=request&error=1");
-  const request = await db.toolRequest.create({
-    data: { employeeId: user.id, tool, reason },
+    redirect(requestUrl(false) + "&error=1");
+  const request = await db.$transaction(async (tx) => {
+    const request = await tx.toolRequest.create({
+      data: {
+        employeeId: user.id,
+        kind: computer ? "computer" : "account",
+        tool,
+        reason,
+      },
+    });
+    await record(tx, user, "提交资源申请", tool + " · #" + request.id);
+    return request;
   });
-  redirect("/workspace?view=request&id=" + request.id);
+  redirect(requestUrl(false, request.id));
+}
+
+export async function reviewRequest(form: FormData) {
+  const user = await currentUser();
+  if (user.role !== "admin") redirect("/workspace");
+  const id = Number(field(form, "id"));
+  if (!Number.isSafeInteger(id) || id < 1) redirect(requestUrl(true));
+  const op = field(form, "operation"),
+    note = field(form, "note");
+  const back = requestUrl(true, id);
+  if (
+    !["approve", "reject"].includes(op) ||
+    note.length > 1000 ||
+    (op === "reject" && !note)
+  )
+    redirect(back + "&error=review");
+  let success = false;
+  try {
+    success = await db.$transaction(async (tx) => {
+      const req = await tx.toolRequest.findFirst({
+        where: { id, state: "待处理" },
+        include: { applicant: { select: { employment: true } } },
+      });
+      if (!req) return false;
+      let outcome = note;
+      let deviceTag: string | null = null;
+      if (op === "approve") {
+        if (req.applicant.employment !== "在职") return false;
+        if (req.kind === "computer") {
+          deviceTag = field(form, "deviceTag").toUpperCase();
+          if (!computerNumbers.includes(deviceTag)) return false;
+          outcome = "已发放电脑 · " + deviceTag;
+        } else {
+          const accountId = Number(field(form, "accountId"));
+          if (!Number.isSafeInteger(accountId)) return false;
+          const account = await tx.aiAccount.findFirst({
+            where: { id: accountId, employeeId: null, platform: req.tool },
+          });
+          if (!account) return false;
+          const changed = await tx.aiAccount.updateMany({
+            where: { id: accountId, employeeId: null },
+            data: { employeeId: req.employeeId },
+          });
+          if (!changed.count) return false;
+          outcome = "已分配账号 · " + (account.code ?? "DB-" + account.id);
+        }
+      }
+      await tx.toolRequest.update({
+        where: { id, state: "待处理" },
+        data: {
+          state: op === "approve" ? "已发放" : "已拒绝",
+          outcome,
+          deviceTag,
+        },
+      });
+      await record(
+        tx,
+        user,
+        op === "approve" ? "发放资源" : "拒绝申请",
+        "#" +
+          id +
+          " · " +
+          req.tool +
+          " → " +
+          employeeNumber(req.employeeId) +
+          (op === "approve" ? " · " + outcome : ""),
+      );
+      return true;
+    });
+  } catch (error) {
+    if (
+      !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+      !["P2002", "P2025", "P2034"].includes(error.code)
+    )
+      throw error;
+  }
+  redirect(back + (success ? "" : "&error=review"));
 }

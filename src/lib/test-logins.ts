@@ -6,7 +6,7 @@ import { employeeNumber } from "./employee-number";
 export async function localTestEnabled() {
   if (
     process.env.NODE_ENV !== "development" ||
-    process.env.LOCAL_TEST_AUTOFILL !== "1"
+    process.env.LOCAL_TEST_AUTOFILL === "0"
   )
     return false;
   return /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(

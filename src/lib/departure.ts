@@ -4,6 +4,12 @@ export async function finishDeparture(
   employeeId: number,
 ) {
   if (await tx.aiAccount.count({ where: { employeeId } })) return;
+  if (
+    await tx.handoff.count({
+      where: { employeeId, kind: "rotation", state: { not: "已完成" } },
+    })
+  )
+    return;
   const done = await tx.employee.updateMany({
     where: { id: employeeId, employment: "离职交接中" },
     data: { employment: "已离职" },
