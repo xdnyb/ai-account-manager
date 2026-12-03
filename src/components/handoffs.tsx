@@ -25,7 +25,7 @@ export async function Handoffs({
   const t = tasks.find((t) => String(t.id) === id);
   const people = admin
     ? await db.employee.findMany({
-        where: { role: "employee", employment: "在职" },
+        where: { employment: "在职" },
         select: { id: true, name: true },
       })
     : [];
@@ -50,11 +50,11 @@ export async function Handoffs({
                   最近审核人：{t.reviewedBy}　{t.review}
                 </p>
               )}
-              {((!admin && ["待处理", "已退回"].includes(t.state)) ||
+              {((t.employeeId === user.id && ["待处理", "已退回"].includes(t.state)) ||
                 (admin && t.state === "待审核")) && (
                 <HandoffForm
                   task={t}
-                  admin={admin}
+                  admin={admin && t.state === "待审核"}
                   recipients={people.filter((p) => p.id !== t.employeeId)}
                 />
               )}

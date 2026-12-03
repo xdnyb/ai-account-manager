@@ -1,3 +1,4 @@
+import { ActionDialog } from "./action-dialog";
 import { computerNumbers } from "@/lib/computer-numbers";
 import Link from "next/link";
 import { db } from "@/lib/session";
@@ -110,8 +111,7 @@ export async function ToolRequests({
                 </Submit>
               )}
             </form>
-            <details>
-              <summary>拒绝申请</summary>
+            <ActionDialog title="拒绝申请">
               <form action={reviewRequest} className="request-form">
                 <input type="hidden" name="id" value={id} />
                 <label>
@@ -120,7 +120,7 @@ export async function ToolRequests({
                 </label>
                 <Submit operation="reject">确认拒绝</Submit>
               </form>
-            </details>
+            </ActionDialog>
           </>
         )}
       </section>
@@ -131,42 +131,40 @@ export async function ToolRequests({
     include: { applicant: { select: { name: true } } },
     orderBy: { id: "desc" },
   });
-  const tools = admin
-    ? []
-    : await db.aiAccount.findMany({
-        distinct: ["platform"],
-        select: { platform: true },
-      });
+  const tools = await db.aiAccount.findMany({
+    distinct: ["platform"],
+    select: { platform: true },
+  });
   return (
     <>
-      {!admin && (
-        <section>
-          <h2>填写申请</h2>
-          <form className="request-form" action={submitToolRequest}>
-            <label>
-              申请资源
-              <select name="tool">
-                <optgroup label="AI 工具账号">
-                  {tools.map((t) => (
-                    <option key={t.platform}>{t.platform}</option>
-                  ))}
-                </optgroup>
-                <optgroup label="办公设备">
-                  <option value="device:computer">电脑</option>
-                </optgroup>
-              </select>
-            </label>
-            <label>
-              使用原因
-              <textarea name="reason" required maxLength={3000} />
-            </label>
-            {error && <p role="alert">提交失败，请确认在职状态并填写用途。</p>}
-            <Submit>提交申请</Submit>
-          </form>
-        </section>
-      )}
       <section>
-        <h2>{admin ? "员工资源申请" : "我的申请记录"}</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2>{admin ? "员工资源申请" : "我的申请记录"}</h2>
+          <ActionDialog title="申请账号或电脑">
+            <form className="request-form" action={submitToolRequest}>
+              <label>
+                申请资源
+                <select name="tool">
+                  <optgroup label="AI 工具账号">
+                    {tools.map((t) => (
+                      <option key={t.platform}>{t.platform}</option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="办公设备">
+                    <option value="device:computer">电脑</option>
+                  </optgroup>
+                </select>
+              </label>
+              <label>
+                使用原因
+                <textarea name="reason" required maxLength={3000} />
+              </label>
+
+              <Submit>提交申请</Submit>
+            </form>
+          </ActionDialog>
+        </div>
+        {error && <p role="alert">提交失败，请确认在职状态并填写用途。</p>}
         {!requests.length && <p>暂无申请记录。</p>}
         {requests.map((r) => (
           <Link className="attention" key={r.id} href={requestUrl(admin, r.id)}>
@@ -178,60 +176,5 @@ export async function ToolRequests({
         ))}
       </section>
     </>
-  );
-}
-
-export async function IssuedComputers({
-  employeeId,
-  id,
-}: {
-  employeeId?: number;
-  id?: string;
-}) {
-  const devices = await db.toolRequest.findMany({
-    where: { employeeId, kind: "computer", state: "已发放" },
-    include: { applicant: { select: { name: true } } },
-  });
-  if (id) {
-    const device = devices.find((item) => "issued-" + item.id === id);
-    return (
-      <section>
-        <Link href="/workspace?view=devices">‹ 返回设备列表</Link>
-        {device ? (
-          <>
-            <h2>公司电脑 · {device.deviceTag}</h2>
-            <p>
-              领用人　{device.applicant.name} ·{" "}
-              {employeeNumber(device.employeeId)}
-            </p>
-            <p>领用状态　已发放</p>
-          </>
-        ) : (
-          <p>没有找到可查看的设备。</p>
-        )}
-      </section>
-    );
-  }
-  if (!devices.length)
-    return (
-      <section>
-        <h2>公司发放的电脑</h2>
-        <p>暂无发放记录。</p>
-      </section>
-    );
-  return (
-    <section>
-      <h2>已发放电脑</h2>
-      {devices.map((r) => (
-        <Link
-          className="attention"
-          href={"/workspace?view=devices&id=issued-" + r.id}
-          key={r.id}
-        >
-          {r.deviceTag}
-          <b>{r.applicant.name} ›</b>
-        </Link>
-      ))}
-    </section>
   );
 }

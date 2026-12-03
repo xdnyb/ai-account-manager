@@ -1,3 +1,4 @@
+import { employeeNumber } from "@/lib/employee-number";
 import Link from "next/link";
 import { requestUrl } from "@/lib/request-url";
 import { money, monthly } from "@/lib/mock";
@@ -35,8 +36,8 @@ const icons = {
 import { currentUser, db } from "@/lib/session";
 import { logout } from "@/app/actions";
 import { redirect } from "next/navigation";
-import { Relation } from "./relations";
-import { ToolRequests, IssuedComputers } from "./tool-requests";
+import { Devices } from "./devices";
+import { ToolRequests } from "./tool-requests";
 import { Handoffs } from "./handoffs";
 export async function Dashboard({
   view = "overview",
@@ -72,7 +73,7 @@ export async function Dashboard({
         in: employee ? ["已退回", "待处理"] : ["待处理", "待审核", "已退回"],
       },
     },
-    include: { assignee: { select: { name: true } } },
+    include: { assignee: { select: { name: true, employment: true } } },
     orderBy: { id: "desc" },
   });
   const requests =
@@ -81,6 +82,15 @@ export async function Dashboard({
           where: { state: "待处理" },
           include: { applicant: { select: { name: true } } },
           orderBy: { id: "desc" },
+        })
+      : [];
+  const roster =
+    !employee && view === "overview"
+      ? await db.employee.findMany({
+          where: { employment: { not: "已离职" } },
+          select: { id: true, name: true, employment: true },
+          orderBy: [{ employment: "desc" }, { id: "asc" }],
+          take: 5,
         })
       : [];
   const totalPending = pending.length + requests.length;
@@ -134,22 +144,28 @@ export async function Dashboard({
         >
           {current[0] !== "overview" ? (
             <>
-              <div className="heading mb-6">
-                <h1>{current[1]}</h1>
-                <small>
-                  {["request", "tasks"].includes(view)
-                    ? "工作记录"
-                    : view === "settings"
-                      ? "操作留痕"
-                      : employee
-                        ? "仅本人可见"
-                        : "团队台账"}
-                </small>
-              </div>
+              {!(id && ["people", "devices", "accounts"].includes(view)) && (
+                <div className="heading mb-6">
+                  <h1>{current[1]}</h1>
+                  {!employee && view === "accounts" && !selected ? (
+                    <AccountOperations error={error} />
+                  ) : (
+                    <small>
+                      {["request", "tasks"].includes(view)
+                        ? "工作记录"
+                        : view === "settings"
+                          ? "操作留痕"
+                          : employee
+                            ? "仅本人可见"
+                            : "团队台账"}
+                    </small>
+                  )}
+                </div>
+              )}
               {view === "costs" ? (
                 <Costs month={filter} dimension={id} />
-              ) : view === "people" && !id ? (
-                <Staff error={error} receipt={receipt} />
+              ) : view === "people" ? (
+                <Staff rows={rows} id={id} error={error} receipt={receipt} />
               ) : current[0] === "request" ? (
                 <ToolRequests user={user} error={error} receipt={id} />
               ) : view === "tasks" ? (
@@ -182,30 +198,22 @@ export async function Dashboard({
                     <Handoffs user={user} id={id} error={error} />
                   )}
                 </>
-              ) : ["devices", "people"].includes(view) ? (
-                <>
-                  {view === "devices" && (!id || id.startsWith("issued-")) && (
-                    <IssuedComputers
-                      id={id}
-                      employeeId={employee ? user.id : undefined}
-                    />
-                  )}
-                  {!(view === "devices" && id?.startsWith("issued-")) && (
-                    <Relation
-                      employee={employee}
-                      rows={rows}
-                      base={base}
-                      view={view}
-                      id={id}
-                    />
-                  )}
-                </>
+              ) : view === "devices" ? (
+                <Devices
+                  rows={rows}
+                  id={id}
+                  employeeId={employee ? user.id : undefined}
+                />
               ) : current[0] === "accounts" && selected ? (
                 <AccountDetail
                   employee={employee}
                   account={selected}
                   base={base}
-                />
+                >
+                  {!employee && (
+                    <AccountOperations account={selected} error={error} />
+                  )}
+                </AccountDetail>
               ) : current[0] === "accounts" ? (
                 <Subscriptions
                   employee={employee}
@@ -221,20 +229,21 @@ export async function Dashboard({
                   employee={employee}
                 />
               )}
-              {!employee && view === "accounts" && (
-                <AccountOperations account={selected} error={error} />
-              )}
             </>
           ) : (
             <>
               <div className={styles.welcome}>
-                <div className={styles.profile}>
-                  <span aria-hidden="true">{user.name.slice(0, 1)}</span>
-                  <div>
-                    <small>欢迎回来，{user.name}</small>
-                    <h1>{employee ? "员工工作台" : "管理员工作台"}</h1>
+                {employee ? (
+                  <div className={styles.profile}>
+                    <span aria-hidden="true">{user.name.slice(0, 1)}</span>
+                    <div>
+                      <small>欢迎回来，{user.name}</small>
+                      <h1>{employee ? "员工工作台" : "管理员工作台"}</h1>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <h1>工作台</h1>
+                )}
                 <Link
                   className={styles.primary}
                   href={employee ? href("request") : requestUrl(true)}
@@ -243,7 +252,10 @@ export async function Dashboard({
                   <ChevronRight size={16} />
                 </Link>
               </div>
-              <nav className={styles.metrics} aria-label="工作空间概况">
+              <nav
+                className={employee ? styles.metrics : styles.summaryStrip}
+                aria-label="工作空间概况"
+              >
                 {[
                   {
                     label: employee ? "我的账号" : "团队账号",
@@ -295,11 +307,28 @@ export async function Dashboard({
                       <small data-review>待我处理 ›</small>
                     </Link>
                   ))}
-                  {pending.map((t) => (
-                    <Link
+                  {(employee
+                    ? pending
+                    : [...pending].sort(
+                        (a, b) =>
+                          Number(b.state === "待审核") -
+                          Number(a.state === "待审核"),
+                      )
+                  ).map((t) => (
+                    <a
                       className="task"
                       key={t.id}
-                      href={href("tasks") + "&id=" + t.id}
+                      href={
+                        !employee &&
+                        t.assignee.employment === "离职交接中" &&
+                        ["return", "rotation"].includes(t.kind)
+                          ? href("people") +
+                            "&id=" +
+                            employeeNumber(t.employeeId) +
+                            "#handoff-" +
+                            t.id
+                          : href("tasks") + "&id=" + t.id
+                      }
                     >
                       <ClipboardList size={18} />
                       <div>
@@ -311,48 +340,70 @@ export async function Dashboard({
                           ? "待我审核"
                           : t.state}
                       </small>
-                    </Link>
+                    </a>
                   ))}
                 </section>
-                <section>
-                  <h2>需要关注</h2>
-                  {["即将续费", "闲置"].map((f) => (
-                    <Link
-                      className="attention"
-                      key={f}
-                      href={
-                        href("accounts") + "&filter=" + encodeURIComponent(f)
-                      }
-                    >
-                      {f === "即将续费" ? "7 天内到期及已到期" : f + "账号"}
-                      <b>
-                        {
-                          rows.filter((a) =>
-                            f === "即将续费" ? dueSoon(a.renew) : !a.owner,
-                          ).length
-                        }{" "}
-                        项 ›
-                      </b>
-                    </Link>
-                  ))}
-                  {rows
-                    .filter((a) => dueSoon(a.renew))
-                    .sort((a, b) => a.renew.localeCompare(b.renew))
-                    .map((a) => (
+                <div>
+                  {!employee && (
+                    <section>
+                      <h2>员工索引</h2>
+                      {roster.map((p) => (
+                        <Link
+                          key={p.id}
+                          className="attention"
+                          href={href("people") + "&id=" + employeeNumber(p.id)}
+                        >
+                          {p.name}
+                          <small>
+                            {p.employment}　{employeeNumber(p.id)} ›
+                          </small>
+                        </Link>
+                      ))}
+                      <Link className="text-action" href={href("people")}>
+                        查看员工名册 ›
+                      </Link>
+                    </section>
+                  )}
+                  <section>
+                    <h2>需要关注</h2>
+                    {["即将续费", "闲置"].map((f) => (
                       <Link
                         className="attention"
-                        key={a.id}
+                        key={f}
                         href={
-                          href("accounts") + "&id=" + encodeURIComponent(a.id)
+                          href("accounts") + "&filter=" + encodeURIComponent(f)
                         }
                       >
-                        {a.name} · {a.id}
+                        {f === "即将续费" ? "7 天内到期及已到期" : f + "账号"}
                         <b>
-                          {a.renew} {a.renew < today() ? "已到期" : "到期"} ›
+                          {
+                            rows.filter((a) =>
+                              f === "即将续费" ? dueSoon(a.renew) : !a.owner,
+                            ).length
+                          }{" "}
+                          项 ›
                         </b>
                       </Link>
                     ))}
-                </section>
+                    {rows
+                      .filter((a) => dueSoon(a.renew))
+                      .sort((a, b) => a.renew.localeCompare(b.renew))
+                      .map((a) => (
+                        <Link
+                          className="attention"
+                          key={a.id}
+                          href={
+                            href("accounts") + "&id=" + encodeURIComponent(a.id)
+                          }
+                        >
+                          {a.name} · {a.id}
+                          <b>
+                            {a.renew} {a.renew < today() ? "已到期" : "到期"} ›
+                          </b>
+                        </Link>
+                      ))}
+                  </section>
+                </div>
               </div>
             </>
           )}

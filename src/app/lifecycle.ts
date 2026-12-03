@@ -42,33 +42,48 @@ export async function addStaff(f: FormData) {
   redirect(staffReceipt(person.id, "created"));
 }
 
-export async function grantShared(f: FormData) {
+export async function assignStaffAccount(f: FormData) {
   const actor = await admin();
-  const employeeId = Number(text(f, "employeeId")),
-    accountId = Number(text(f, "accountId"));
-  await db.$transaction(async (tx) => {
-    if (
-      !(await tx.employee.findFirst({
-        where: { id: employeeId, role: "employee", employment: "在职" },
-      }))
-    )
-      return;
-    if (!(await tx.aiAccount.findUnique({ where: { id: accountId } }))) return;
-    if (
-      await tx.sharedAccess.findUnique({
+  const employeeId = Number(text(f, "employeeId"));
+  const [mode, rawId] = text(f, "selection").split(":");
+  const accountId = Number(rawId);
+  const back = staff + "&id=" + employeeNumber(employeeId);
+  if (!Number.isSafeInteger(accountId) || !["primary", "shared"].includes(mode))
+    redirect(back + "&error=assignment");
+  const saved = await db.$transaction(async (tx) => {
+    const person = await tx.employee.findFirst({
+      where: { id: employeeId, employment: "在职" },
+    });
+    if (!person) return false;
+    if (mode === "primary") {
+      const changed = await tx.aiAccount.updateMany({
+        where: { id: accountId, employeeId: null, shared: { none: {} } },
+        data: { employeeId },
+      });
+      if (!changed.count) return false;
+    } else {
+      const account = await tx.aiAccount.findUnique({
+        where: { id: accountId },
+      });
+      if (!account || !account.employeeId || account.employeeId === employeeId)
+        return false;
+      await tx.sharedAccess.upsert({
         where: { employeeId_accountId: { employeeId, accountId } },
-      })
-    )
-      return;
-    await tx.sharedAccess.create({ data: { employeeId, accountId } });
+        create: { employeeId, accountId },
+        update: {},
+      });
+    }
     await record(
       tx,
       actor,
-      "登记共用账号使用人",
+      mode === "primary" ? "分配专属账号" : "加入共用账号",
       "账号 ID " + accountId + " → " + employeeNumber(employeeId),
     );
+    return true;
   });
-  redirect(staff + "#staff-" + employeeId);
+  redirect(
+    back + (saved ? "&receipt=assigned-" + employeeId : "&error=assignment"),
+  );
 }
 
 export async function offboard(f: FormData) {
@@ -169,7 +184,7 @@ export async function changeAccount(f: FormData) {
       if (
         employeeId &&
         !(await tx.employee.findFirst({
-          where: { id: employeeId, role: "employee", employment: "在职" },
+          where: { id: employeeId, employment: "在职" },
         }))
       )
         return false;

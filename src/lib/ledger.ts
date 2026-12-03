@@ -5,10 +5,14 @@ export async function ledger(employeeId?: number) {
     where: employeeId
       ? { OR: [{ employeeId }, { shared: { some: { employeeId } } }] }
       : {},
-    include: { employee: { select: { name: true, email: true } } },
+    include: {
+      _count: { select: { shared: true } },
+      employee: { select: { name: true, email: true } },
+    },
     orderBy: { id: "asc" },
   });
   return accounts.map((a) => ({
+    sharedCount: a._count.shared,
     dbId: a.id,
     id: a.code ?? "DB-" + a.id,
     name: a.platform,

@@ -203,9 +203,11 @@
   border-radius: 10px;
   background: white;
 }
-.metrics a:hover {
-  border-color: #aabbe1;
+@media (hover: hover) and (pointer: fine) {
+  .metrics a:hover { background-color: #eff3fb; border-color: #aabbe1; }
 }
+.metrics a:focus-visible { outline: 2px solid #5269ac; outline-offset: -2px; }
+.metrics a:active { background-color: #e3eafa; }
 .metrics svg {
   background: #edf3ff;
   color: #4363ab;
@@ -238,3 +240,19 @@
     display: none;
   }
 }
+
+.summaryStrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin-bottom: 22px;
+  border-block: 1px solid var(--rule);
+}
+.summaryStrip a { padding: 12px 4px; }
+.summaryStrip a div { display: flex; gap: 10px; align-items: baseline; }
+.summaryStrip svg { display: none; }
+.summaryStrip small { color: var(--muted); }
+.summaryStrip strong { font-variant-numeric: tabular-nums; }
+.summaryStrip a:focus-visible { outline: 2px solid var(--accent); }
+@media(hover:hover) { .summaryStrip a:hover { background: var(--paper); } }
+.columns :global(.attention) small { margin-left: auto; color: var(--muted); }

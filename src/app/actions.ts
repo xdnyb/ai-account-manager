@@ -123,7 +123,7 @@ export async function handoff(form: FormData) {
       !(await ledger()).some((a) => a.id === account) ||
       !Number.isSafeInteger(employeeId) ||
       !(await db.employee.findFirst({
-        where: { id: employeeId, role: "employee", employment: "在职" },
+        where: { id: employeeId, employment: "在职" },
       }))
     )
       redirect(base + "&error=1");
@@ -153,7 +153,7 @@ export async function handoff(form: FormData) {
     redirect(reviewError);
   const version = Number(field(form, "version"));
   if (!Number.isSafeInteger(version)) redirect(reviewError);
-  const submit = op === "submit" && !admin,
+  const submit = op === "submit",
     approve = op === "approve" && admin,
     revise = op === "return" && admin;
   if (!(submit || approve || revise) || (!approve && !note))
@@ -172,7 +172,7 @@ export async function handoff(form: FormData) {
         current?.kind !== "return" ||
         recipient === current.employeeId ||
         !(await tx.employee.findFirst({
-          where: { id: recipient, employment: "在职", role: "employee" },
+          where: { id: recipient, employment: "在职" },
         })))
     )
       return { count: 0 };
@@ -243,7 +243,7 @@ export async function handoff(form: FormData) {
 
 export async function submitToolRequest(form: FormData) {
   const user = await currentUser();
-  if (user.role !== "employee") redirect("/workspace?view=request");
+  const admin = user.role === "admin";
   const selection = field(form, "tool");
   const computer = selection === "device:computer";
   const tool = computer ? "电脑" : selection;
@@ -255,7 +255,7 @@ export async function submitToolRequest(form: FormData) {
     !reason ||
     reason.length > 3000
   )
-    redirect(requestUrl(false) + "&error=1");
+    redirect(requestUrl(admin) + "&error=1");
   const request = await db.$transaction(async (tx) => {
     const request = await tx.toolRequest.create({
       data: {
@@ -268,7 +268,7 @@ export async function submitToolRequest(form: FormData) {
     await record(tx, user, "提交资源申请", tool + " · #" + request.id);
     return request;
   });
-  redirect(requestUrl(false, request.id));
+  redirect(requestUrl(admin, request.id));
 }
 
 export async function reviewRequest(form: FormData) {

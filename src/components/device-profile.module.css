@@ -1,0 +1,19 @@
+.layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 18px; align-items: start; }
+.pass, .accounts { overflow: hidden; overflow-wrap: anywhere; border: 1px solid #d6ddeb; border-radius: 14px; background: white; }
+.identity { display: flex; align-items: center; gap: 18px; min-height: 134px; padding: 24px; background: #283653; color: white; }
+.identity h1 { font-size: clamp(1.35rem, 2.2vw, 2rem); line-height: 1.2; font-weight: 650; }
+.identity small { display: block; margin-bottom: 5px; color: #d6e1f6; letter-spacing: .04em; }
+.laptop { font-size: 2.5rem; }
+.holder, .account { display: flex; align-items: center; padding: 18px 24px; gap: 12px; }
+.holder strong { margin-left: auto; }
+.accounts h3 { display: flex; align-items: baseline; gap: 8px; padding: 18px 24px; font-size: 1.05rem; font-weight: 650; }
+.accounts small, .holder small, .owner { color: #54627c; font-size: .84rem; }
+.account { border-top: 1px solid #e2e6ef; }
+.account strong, .account small { display: block; }
+.owner { margin-left: auto; text-align: right; }
+.account svg, .holder svg { flex-shrink: 0; }
+.accounts p { padding: 0 24px 20px; color: #54627c; }
+@media (hover: hover) { .account:hover, a.holder:hover { background: #eff3fb; } }
+.account:focus-visible, a.holder:focus-visible { outline: 2px solid #5269ac; outline-offset: -2px; }
+.account:active, a.holder:active { background: #e3eafa; }
+@media (max-width: 700px) { .layout { grid-template-columns: minmax(0, 1fr); } .identity { min-height: 100px; } }

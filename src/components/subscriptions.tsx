@@ -3,7 +3,7 @@ import { today, dueSoon } from "@/lib/dates";
 import { relationUrl } from "./relations";
 import { useState } from "react";
 import Link from "next/link";
-import { ChevronRight, Search, WalletCards } from "lucide-react";
+import { ChevronRight, Search, WalletCards, UserRound, Laptop } from "lucide-react";
 import { byTool, monthly, money, status, type Account } from "@/lib/mock";
 
 export function Spend({ rows }: { rows: Account[] }) {
@@ -90,103 +90,112 @@ export function Subscriptions({
             </button>
           ))}
         </div>
-        {matches.map((a) => (
-          <div key={a.id} className="account-line">
-            <div>
-              <small>{a.id}</small>
-              <h3>
-                <Link
-                  className="account-primary"
-                  href={relationUrl(base, "accounts", a.id)}
-                >
-                  {a.name} {a.plan}
-                </Link>
-              </h3>
-              <small>
-                {a.owner && !employee ? (
-                  <Link href={relationUrl(base, "people", a.ownerNumber)}>
-                    {a.owner}
-                  </Link>
-                ) : (
-                  a.owner || "待分配"
-                )}{" "}
-                ·{" "}
-                {a.device ? (
-                  <Link href={relationUrl(base, "devices", a.device)}>
-                    1 台设备 ›
-                  </Link>
-                ) : (
-                  "0 台设备"
-                )}
-              </small>
-            </div>
-            <div>
-              <em>{status(a)}</em>
-              <small>{a.renew || "未登记"} 续费</small>
-            </div>
-            <strong>
-              {money(a.fee)}
-              <small>/ 月</small>
-            </strong>
-            <ChevronRight size={16} aria-hidden />
-          </div>
-        ))}
+        <div className="platform-board">
+          {byTool(matches).map((group) => (
+            <article className="platform-column" key={group.name}>
+              <div className="platform-heading">
+                <h3>{group.name}</h3>
+                <small>{group.items.length} 个账号</small>
+              </div>
+              {[...new Set(group.items.map((a) => a.plan))].map((plan) => (
+                <div className="plan-group" key={plan}>
+                  <h4>{plan || "未登记套餐"}</h4>
+                  {group.items
+                    .filter((a) => a.plan === plan)
+                    .map((a) => (
+                      <div key={a.id} className="account-line">
+                        <div>
+                          <h3>
+                            <Link
+                              className="account-primary"
+                              href={relationUrl(base, "accounts", a.id)}
+                            >
+                              {a.id}
+                            </Link>
+                          </h3>
+                          <small>
+                            {a.owner && !employee ? (
+                              <Link
+                                href={relationUrl(
+                                  base,
+                                  "people",
+                                  a.ownerNumber,
+                                )}
+                              >
+                                {a.owner}
+                              </Link>
+                            ) : (
+                              a.owner || "待分配"
+                            )}{" "}
+                            ·{" "}
+                            {a.device ? (
+                              <Link
+                                href={relationUrl(base, "devices", a.device)}
+                              >
+                                1 台设备 ›
+                              </Link>
+                            ) : (
+                              "0 台设备"
+                            )}
+                          </small>
+                        </div>
+                        <div>
+                          <em>{status(a)}</em>
+                          <small>{a.renew || "未登记"} 续费</small>
+                        </div>
+                        <strong>
+                          {money(a.fee)}
+                          <small>/ 月</small>
+                        </strong>
+                        <ChevronRight size={16} aria-hidden />
+                      </div>
+                    ))}
+                </div>
+              ))}
+            </article>
+          ))}
+        </div>
         {!matches.length && <p role="status">没有匹配的账号。</p>}
       </section>
     </>
   );
 }
 export function AccountDetail({
-  employee,
-  account: a,
-  base,
+  employee, account: a, base, children,
 }: {
   employee: boolean;
   account: Account;
   base: string;
+  children?: React.ReactNode;
 }) {
-  return (
-    <>
-      <Link className="text-action mb-4" href={base + "?view=accounts"}>
-        ‹ 返回账号列表
-      </Link>
-      <section className="detail">
-        <small>
-          {a.provider} · {a.id}
-        </small>
-        <h2>
-          {a.name} {a.plan}
-        </h2>
-        <div className="detail-metrics">
-          <div>
-            月度费用<strong>{money(a.fee)}</strong>
-          </div>
-          <div>
-            下次续费<strong>{a.renew || "未登记"}</strong>
-          </div>
+  const resources = [
+    { label: "使用人员", value: a.owner || "待分配", Icon: UserRound,
+      href: !employee && a.owner ? relationUrl(base, "people", a.ownerNumber) : undefined },
+    { label: "关联设备", value: a.device || "暂无关联设备", Icon: Laptop,
+      href: a.device ? relationUrl(base, "devices", a.device) : undefined },
+  ];
+  return <>
+    <Link className="text-action mb-4" href={base + "?view=accounts"}>‹ 返回账号列表</Link>
+    <section className="account-profile">
+      <div className="account-overview">
+        <div className="account-identity">
+          <small>{[a.provider, a.id].filter(Boolean).join(" · ")}</small>
+          <h1>{a.name} {a.plan}</h1>
+          <span className="account-state">{status(a)}</span>
         </div>
-        {[
-          ["基本信息", "公司订阅 · 公司付款", status(a)],
-          ["使用人员", a.owner || "待分配", ""],
-          ["账号关联设备", a.device || "暂无账号关联设备", ""],
-        ].map(([title, value, note]) => (
-          <div className="detail-line" key={title}>
-            <b>{title}</b>
-            {title === "使用人员" && !employee && a.owner ? (
-              <Link href={relationUrl(base, "people", a.ownerNumber)}>
-                {value} ›
-              </Link>
-            ) : title === "账号关联设备" && a.device ? (
-              <Link href={relationUrl(base, "devices", a.device)}>
-                {value} ›
-              </Link>
-            ) : (
-              <span>{value}</span>
-            )}
-            <small>{note}</small>
-          </div>
-        ))}
-      </section>
-    </>
-  );
+        <div className="account-billing">
+          <small>公司订阅 · 公司付款</small>
+          <dl><div><dt>月度费用</dt><dd>{money(a.fee)}</dd></div>
+          <div><dt>下次续费</dt><dd>{a.renew || "未登记"}</dd></div></dl>
+        </div>
+      </div>
+      {children && <div className="account-controls">{children}</div>}
+    </section>
+    <div className="account-resources">
+      {resources.map(({label,value,Icon,href}) => {
+        const content = <><Icon size={22} aria-hidden/><span><small>{label}</small><strong>{value}</strong></span>{href && <ChevronRight size={18} aria-hidden/>}</>;
+        return href ? <Link key={label} href={href}>{content}</Link> : <div key={label}>{content}</div>;
+      })}
+    </div>
+  </>;
 }
