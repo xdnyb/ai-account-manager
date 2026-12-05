@@ -11,22 +11,36 @@ export async function deviceDirectory(rows: Account[], employeeId?: number) {
     label: r.deviceTag || "公司电脑",
     holder: r.applicant.name,
     holderId: r.employeeId as number | null,
+    users: [] as number[],
+    aliases: [] as string[],
     accounts: [] as Account[],
   }));
   for (const account of rows) {
-    const label = account.device.trim();
-    if (!label) continue;
-    const tag = label.split(/\s*·\s*/)[0].toUpperCase();
-    let device = devices.find(
-      (d) =>
-        d.id === label ||
-        (d.holderId !== null && d.label.toUpperCase() === tag),
-    );
-    if (!device) {
-      device = { id: label, label, holder: "", holderId: null, accounts: [] };
-      devices.push(device);
+    for (const login of account.logins) {
+      const label = login.label;
+      if (!label) continue;
+      const tag = label.split(/\s*·\s*/)[0].toUpperCase();
+      let device = devices.find(
+        (d) =>
+          d.id === label ||
+          (d.holderId !== null && d.label.toUpperCase() === tag),
+      );
+      if (!device) {
+        device = {
+          id: label,
+          label,
+          holder: "",
+          holderId: null,
+          users: [],
+          aliases: [],
+          accounts: [],
+        };
+        devices.push(device);
+      }
+      device.aliases.push(label);
+      if (login.employeeId) device.users.push(login.employeeId);
+      if (!device.accounts.includes(account)) device.accounts.push(account);
     }
-    device.accounts.push(account);
   }
   return devices;
 }

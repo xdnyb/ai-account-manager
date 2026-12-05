@@ -12,6 +12,7 @@
     "users:init": "node scripts/setup-users.cjs"
   },
   "dependencies": {
+    "@base-ui/react": "^1.9.0",
     "@prisma/client": "6.19.3",
     "@radix-ui/react-slot": "^1.2.0",
     "class-variance-authority": "^0.7.1",

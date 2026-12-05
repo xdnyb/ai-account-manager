@@ -11,7 +11,8 @@ export async function GET() {
       "员工、账号、申请、交接、费用及操作记录",
     );
     return {
-      version: 1,
+      version: 2,
+      deviceLogins: await tx.deviceLogin.findMany(),
       exportedAt: new Date(),
       employees: await tx.employee.findMany({
         select: {
@@ -19,6 +20,7 @@ export async function GET() {
           name: true,
           email: true,
           role: true,
+          departedOn: true,
           employment: true,
         },
       }),

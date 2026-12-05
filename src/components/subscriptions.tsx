@@ -1,45 +1,21 @@
 "use client";
 import { today, dueSoon } from "@/lib/dates";
 import { relationUrl } from "./relations";
+import { useSearchParams } from "next/navigation";
+import { rememberList } from "./workspace-link";
+import { SpendingChart } from "./spending-chart";
 import { useState } from "react";
-import Link from "next/link";
-import { ChevronRight, Search, WalletCards, UserRound, Laptop } from "lucide-react";
+import { WorkspaceLink as Link } from "./workspace-link";
+import { ChevronRight, Search } from "lucide-react";
 import { byTool, monthly, money, status, type Account } from "@/lib/mock";
 
 export function Spend({ rows }: { rows: Account[] }) {
-  const groups = byTool(rows),
-    total = monthly(rows);
-  return (
-    <section className="spend">
-      <div>
-        <span>
-          <WalletCards size={18} />
-          月度订阅费用
-        </span>
-        <strong>{money(total)}</strong>
-        <small>{today().slice(0, 7)} · 人民币</small>
-      </div>
-      <div className="mix">
-        <h2>工具费用构成</h2>
-        <div className="segments" aria-hidden>
-          {groups.map((g, i) => (
-            <b key={g.name} className={"tone" + i} style={{ flex: g.total }} />
-          ))}
-        </div>
-        <div className="legend">
-          {groups.map((g, i) => (
-            <div key={g.name}>
-              <span>
-                <i className={"tone" + i} />
-                {g.name}
-              </span>
-              <b>{money(g.total)}</b>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
+  const groups = byTool(rows).filter(g => g.total > 0).sort((a,b) => b.total-a.total);
+  const total = monthly(rows);
+  return <section className="subscription-summary">
+    <div><h2>月度订阅费用</h2><strong className="subscription-total">{money(total)}</strong><small>{today().slice(0,7)} · 人民币 / 月</small></div>
+    <SpendingChart groups={groups} ring />
+  </section>;
 }
 export function Subscriptions({
   employee,
@@ -52,8 +28,9 @@ export function Subscriptions({
   base: string;
   initialFilter: string;
 }) {
-  const [query, setQuery] = useState(""),
-    [filter, setFilter] = useState(initialFilter);
+  const params = useSearchParams();
+  const [query, setQuery] = useState(params.get("q") || ""),
+    [filter, setFilter] = useState(params.get("tab") || initialFilter);
   const matches = rows.filter(
     (a) =>
       (filter === "全部" ||
@@ -75,7 +52,10 @@ export function Subscriptions({
               aria-label="搜索账号"
               placeholder="搜索账号、工具或使用人"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                rememberList({ q: e.target.value });
+              }}
             />
           </label>
         </div>
@@ -83,8 +63,12 @@ export function Subscriptions({
           {["全部", "使用中", "即将续费", "闲置"].map((f) => (
             <button
               key={f}
+              data-subscription={f}
               aria-pressed={filter === f}
-              onClick={() => setFilter(f)}
+              onClick={() => {
+                setFilter(f);
+                rememberList({ tab: f });
+              }}
             >
               {f}
             </button>
@@ -130,9 +114,15 @@ export function Subscriptions({
                             ·{" "}
                             {a.device ? (
                               <Link
-                                href={relationUrl(base, "devices", a.device)}
+                                href={
+                                  new Set(a.logins.map((l) => l.label)).size ===
+                                  1
+                                    ? relationUrl(base, "devices", a.device)
+                                    : relationUrl(base, "accounts", a.id)
+                                }
                               >
-                                1 台设备 ›
+                                {new Set(a.logins.map((l) => l.label)).size}{" "}
+                                台设备 ›
                               </Link>
                             ) : (
                               "0 台设备"
@@ -140,7 +130,7 @@ export function Subscriptions({
                           </small>
                         </div>
                         <div>
-                          <em>{status(a)}</em>
+                          <em data-subscription={status(a)}>{status(a)}</em>
                           <small>{a.renew || "未登记"} 续费</small>
                         </div>
                         <strong>
@@ -159,43 +149,4 @@ export function Subscriptions({
       </section>
     </>
   );
-}
-export function AccountDetail({
-  employee, account: a, base, children,
-}: {
-  employee: boolean;
-  account: Account;
-  base: string;
-  children?: React.ReactNode;
-}) {
-  const resources = [
-    { label: "使用人员", value: a.owner || "待分配", Icon: UserRound,
-      href: !employee && a.owner ? relationUrl(base, "people", a.ownerNumber) : undefined },
-    { label: "关联设备", value: a.device || "暂无关联设备", Icon: Laptop,
-      href: a.device ? relationUrl(base, "devices", a.device) : undefined },
-  ];
-  return <>
-    <Link className="text-action mb-4" href={base + "?view=accounts"}>‹ 返回账号列表</Link>
-    <section className="account-profile">
-      <div className="account-overview">
-        <div className="account-identity">
-          <small>{[a.provider, a.id].filter(Boolean).join(" · ")}</small>
-          <h1>{a.name} {a.plan}</h1>
-          <span className="account-state">{status(a)}</span>
-        </div>
-        <div className="account-billing">
-          <small>公司订阅 · 公司付款</small>
-          <dl><div><dt>月度费用</dt><dd>{money(a.fee)}</dd></div>
-          <div><dt>下次续费</dt><dd>{a.renew || "未登记"}</dd></div></dl>
-        </div>
-      </div>
-      {children && <div className="account-controls">{children}</div>}
-    </section>
-    <div className="account-resources">
-      {resources.map(({label,value,Icon,href}) => {
-        const content = <><Icon size={22} aria-hidden/><span><small>{label}</small><strong>{value}</strong></span>{href && <ChevronRight size={18} aria-hidden/>}</>;
-        return href ? <Link key={label} href={href}>{content}</Link> : <div key={label}>{content}</div>;
-      })}
-    </div>
-  </>;
 }

@@ -1,9 +1,14 @@
+import { RenewalCalendar } from "./calendar";
+import { ActivityFeed } from "./activity-feed";
+import { RestorePosition, WorkspaceLink } from "./workspace-link";
 import { employeeNumber } from "@/lib/employee-number";
 import Link from "next/link";
 import { requestUrl } from "@/lib/request-url";
 import { money, monthly } from "@/lib/mock";
 import styles from "./admin-home.module.css";
 import {
+  Bell,
+  Inbox,
   LayoutDashboard,
   Boxes,
   Users,
@@ -15,8 +20,9 @@ import {
   KeyRound,
   ChevronRight,
 } from "lucide-react";
-import { Subscriptions, AccountDetail } from "./subscriptions";
-import { status } from "@/lib/mock";
+import { AccountDetail } from "./account-detail";
+import { Subscriptions } from "./subscriptions";
+import { status, billingIssues, issueKey } from "@/lib/mock";
 import { Brand } from "./brand";
 import { ledger } from "@/lib/ledger";
 import { today, dueSoon } from "@/lib/dates";
@@ -24,6 +30,7 @@ import { AccountOperations, Staff, Costs } from "./operations";
 import { adminViews, employeeViews } from "@/lib/workspace";
 import { ModulePanel } from "./module-panel";
 const icons = {
+  inbox: Inbox,
   overview: LayoutDashboard,
   accounts: KeyRound,
   people: Users,
@@ -45,17 +52,20 @@ export async function Dashboard({
   error,
   receipt,
   filter = "全部",
+  category = "全部",
 }: {
   view?: string;
   id?: string;
   error?: string;
   receipt?: string;
   filter?: string;
+  category?: string;
 }) {
   const user = await currentUser();
   const employee = user.role !== "admin";
   const views = employee ? employeeViews : adminViews;
   const links = Object.entries(views);
+  const resourceViews = ["accounts", "people", "devices", "costs"];
   const current = links.find(([key]) => key === view);
   const base = "/workspace";
   if (employee && view === "people") redirect(base + "?view=accounts");
@@ -66,43 +76,65 @@ export async function Dashboard({
   const href = (key: string) =>
     key === "overview" ? base : base + "?view=" + key;
   const rows = await ledger(employee ? user.id : undefined);
-  const pending = await db.handoff.findMany({
+  const openTasks = await db.handoff.findMany({
     where: {
       ...(employee ? { employeeId: user.id } : {}),
-      state: {
-        in: employee ? ["已退回", "待处理"] : ["待处理", "待审核", "已退回"],
-      },
     },
     include: { assignee: { select: { name: true, employment: true } } },
     orderBy: { id: "desc" },
   });
-  const requests =
-    !employee && view === "overview"
-      ? await db.toolRequest.findMany({
-          where: { state: "待处理" },
-          include: { applicant: { select: { name: true } } },
-          orderBy: { id: "desc" },
-        })
-      : [];
-  const roster =
-    !employee && view === "overview"
-      ? await db.employee.findMany({
-          where: { employment: { not: "已离职" } },
-          select: { id: true, name: true, employment: true },
-          orderBy: [{ employment: "desc" }, { id: "asc" }],
-          take: 5,
-        })
-      : [];
-  const totalPending = pending.length + requests.length;
-  const selected = rows.find((a) => a.id === id);
+  const requests = await db.toolRequest.findMany({
+    where: employee ? {employeeId:user.id} : {},
+    include: {applicant:{select:{name:true}}}, orderBy:{id:"desc"},
+  });
+  const pending = openTasks.filter(t => (t.employeeId === user.id && ["待处理","已退回"].includes(t.state)) || (!employee && t.state === "待审核"));
+  const checks = employee
+    ? []
+    : rows
+        .map((a) => ({ a, reasons: billingIssues(a, rows) }))
+        .filter(
+          ({ a, reasons }) =>
+            reasons.length && a.reviewKey !== issueKey(a, reasons),
+        );
+  const reminders = rows
+    .map((a) => ({
+      a,
+      reasons: [
+        ...(checks.find((c) => c.a.dbId === a.dbId)?.reasons ?? []),
+        ...(dueSoon(a.renew) ? [a.renew + " 续费"] : []),
+      ],
+    }))
+    .filter((c) => c.reasons.length);
+  const totalPending = pending.length + requests.filter(r => !employee && r.state === "待处理").length;
+  const count = totalPending + reminders.length;
+  const selected = rows.find(a => a.id === id);
   const role = employee ? "普通员工" : "管理员";
+  const mail = ["inbox","tasks"].includes(view);
+  const dashboard = !employee && (view === "overview" || resourceViews.includes(view));
+  const kinds = ["账号","人员","设备","费用"];
+  const activeKind = view === "overview" ? "总览" : kinds[resourceViews.indexOf(view)];
+  const mailUrl = (folder:string, tab:string) => href("inbox") + "&" + new URLSearchParams({filter:folder, category:tab});
+  const folder = filter === "pending" ? "pending" : "received";
+  const messages = [
+    ...requests.map(r => ({key:"r"+r.id, category:"资源申请", who:r.applicant.name, title:r.tool+"申请", state:r.state, pending:!employee && r.state === "待处理", date:r.created.toISOString(), href:requestUrl(!employee,r.id)})),
+    ...openTasks.map(t => ({key:"t"+t.id,category:"交接任务",who:t.assignee.name,title:t.title,state:t.state,pending:pending.some(p=>p.id===t.id),date:t.created.toISOString(),href:href("tasks")+"&id="+t.id})),
+    ...reminders.map(({a,reasons}) => ({key:"a"+a.dbId,category:"订阅提醒",who:a.id,title:a.name+" · "+reasons.join(" · "),state:"待核对",pending:true,date:"",href:href("accounts")+"&id="+encodeURIComponent(a.id)})),
+  ].sort((a,b)=>b.date.localeCompare(a.date));
+  const visible = messages.filter(m=>(folder !== "pending" || m.pending) && (category === "全部" || category === m.category));
+  const due = rows.filter(a=>dueSoon(a.renew)).sort((a,b)=>a.renew.localeCompare(b.renew));
+  const renewalCalendar = <RenewalCalendar day={today()} items={rows.filter(a=>a.renew).map(a=>({id:a.id,name:a.name,due:a.renew,fee:a.fee}))}/>;
+  const peopleCount = dashboard && activeKind === "总览" ? await db.employee.count() : 0;
   return (
-    <div className="shell">
+    <div className={"shell" + (mail || dashboard ? " double-shell" : "")}>
       <header>
         <Brand />
         <span className="workspace-location">
-          工作空间 <ChevronRight size={14} /> {current[1]}
+          工作空间 <ChevronRight size={14} /> {!employee && (view === "overview" || resourceViews.includes(view)) ? "工作台" : current[1]}
         </span>
+        <Link className="inbox-bell" href={mailUrl("pending","全部")} aria-label={`事务中心，${totalPending + reminders.length} 项待处理`} aria-current={view === "inbox" ? "page" : undefined}>
+          <Bell size={20} />
+          {totalPending + reminders.length > 0 && <span>{totalPending + reminders.length}</span>}
+        </Link>
         <details className="identity-menu">
           <summary>
             {user.name === role ? role : user.name + " · " + role}
@@ -120,26 +152,39 @@ export async function Dashboard({
         <small>工作空间</small>
         <nav aria-label="工作空间">
           {links
-            .filter(([key]) => !employee || key !== "people")
+            .filter(([key]) => key !== "tasks" && (employee ? key !== "people" : !resourceViews.includes(key)))
             .map(([key, label]) => {
               const Icon = icons[key as keyof typeof icons];
               return (
                 <Link
                   href={href(key)}
                   key={key}
-                  aria-current={current[0] === key ? "page" : undefined}
+                  aria-current={current[0] === key || (key === "inbox" && view === "tasks") || (!employee && key === "overview" && resourceViews.includes(view)) ? "page" : undefined}
                 >
                   <Icon />
-                  {label}
+                  {!employee && key === "overview" ? "工作台" : label}
                 </Link>
               );
             })}
         </nav>
       </aside>
+      {(mail || dashboard) && <aside className="secondary-sidebar">
+        <small>{mail ? "事务中心" : "工作台"}</small>
+        <nav aria-label={mail ? "邮箱文件夹" : "工作台视图"}>
+          {mail ? <>
+            <Link href={mailUrl("received","全部")} aria-current={folder==="received" && filter!=="activity" ? "page":undefined}><Inbox/>收到的</Link>
+            <Link href={mailUrl("pending","全部")} aria-current={folder==="pending" ? "page":undefined}><span aria-hidden>☆</span>待处理 <b>{count}</b></Link>
+            <Link href={href("inbox")+"&filter=activity"} aria-current={filter==="activity"?"page":undefined}>处理记录</Link>
+          </> : ["总览",...kinds].map(k=><Link key={k} href={k==="总览"?base:href(resourceViews[kinds.indexOf(k)])} aria-current={activeKind===k?"page":undefined}>{k}</Link>)}
+        </nav>
+      </aside>}
       <main key={[current[0], id, filter].join("/")} id="overview">
+        <RestorePosition />
         <div
           className={
-            current[0] === "overview" ? `content ${styles.home}` : "content"
+            current[0] === "overview"
+              ? `content workbench-home ${styles.home}`
+              : "content"
           }
         >
           {current[0] !== "overview" ? (
@@ -149,7 +194,7 @@ export async function Dashboard({
                   <h1>{current[1]}</h1>
                   {!employee && view === "accounts" && !selected ? (
                     <AccountOperations error={error} />
-                  ) : (
+                  ) : view === "inbox" ? null : (
                     <small>
                       {["request", "tasks"].includes(view)
                         ? "工作记录"
@@ -162,36 +207,23 @@ export async function Dashboard({
                   )}
                 </div>
               )}
-              {view === "costs" ? (
-                <Costs month={filter} dimension={id} />
+              {mail && filter !== "activity" && <nav className="mail-categories" aria-label="事务类型">
+                {["全部","资源申请","交接任务","订阅提醒"].map(tab=><Link key={tab} href={mailUrl(folder,tab)} aria-current={(view==="tasks" ? filter==="requests"?"资源申请":"交接任务" : category)===tab?"page":undefined}>{tab}</Link>)}
+              </nav>}
+              {view === "inbox" ? (
+                filter === "activity" ? <ActivityFeed user={user} full /> : <section className="message-list">
+                  {!employee && category==="交接任务" && <Link className="text-action" href={href("tasks")}>管理交接任务 ›</Link>}
+                  {visible.map(m=><WorkspaceLink className="message-row" data-complete={["已发放","已拒绝","已归还","已完成"].includes(m.state)} key={m.key} href={m.href}><span aria-label={m.pending?"待处理":"已跟进"}>{m.pending?"★":"·"}</span><b>{m.who}</b><strong>{m.title}</strong><small>{m.state}</small></WorkspaceLink>)}
+                  {!visible.length && <p>这里没有{folder==="pending"?"待处理的":""}事务。</p>}
+                </section>
+              ) : view === "costs" ? (
+                <><Costs month={filter} dimension={id} />{renewalCalendar}</>
               ) : view === "people" ? (
                 <Staff rows={rows} id={id} error={error} receipt={receipt} />
               ) : current[0] === "request" ? (
                 <ToolRequests user={user} error={error} receipt={id} />
               ) : view === "tasks" ? (
                 <>
-                  {!employee && !id && (
-                    <nav aria-label="任务分类" className="filters">
-                      <Link
-                        className="px-3 py-2 aria-[current=page]:font-bold"
-                        aria-current={
-                          filter !== "requests" ? "page" : undefined
-                        }
-                        href={href("tasks")}
-                      >
-                        交接任务
-                      </Link>
-                      <Link
-                        className="px-3 py-2 aria-[current=page]:font-bold"
-                        aria-current={
-                          filter === "requests" ? "page" : undefined
-                        }
-                        href={href("tasks") + "&filter=requests"}
-                      >
-                        资源申请
-                      </Link>
-                    </nav>
-                  )}
                   {!employee && filter === "requests" ? (
                     <ToolRequests user={user} receipt={id} error={error} />
                   ) : (
@@ -209,11 +241,17 @@ export async function Dashboard({
                   employee={employee}
                   account={selected}
                   base={base}
-                >
-                  {!employee && (
-                    <AccountOperations account={selected} error={error} />
-                  )}
-                </AccountDetail>
+                  error={error}
+                  reasons={
+                    checks.find((c) => c.a.dbId === selected.dbId)?.reasons ??
+                    []
+                  }
+                  returnId={
+                    openTasks.find(
+                      (t) => t.assetId === selected.dbId && t.kind === "return",
+                    )?.id
+                  }
+                />
               ) : current[0] === "accounts" ? (
                 <Subscriptions
                   employee={employee}
@@ -242,168 +280,24 @@ export async function Dashboard({
                     </div>
                   </div>
                 ) : (
-                  <h1>工作台</h1>
+                  <div>
+                    <h1>{activeKind === "总览" ? "工作总览" : activeKind}</h1>
+                  </div>
                 )}
-                <Link
-                  className={styles.primary}
-                  href={employee ? href("request") : requestUrl(true)}
-                >
-                  {employee ? "申请账号或电脑" : "处理资源申请"}{" "}
-                  <ChevronRight size={16} />
-                </Link>
+                {employee && <Link className={styles.primary} href={href("request")}>
+                  申请账号或电脑 <ChevronRight size={16} />
+                </Link>}
               </div>
-              <nav
-                className={employee ? styles.metrics : styles.summaryStrip}
-                aria-label="工作空间概况"
-              >
-                {[
-                  {
-                    label: employee ? "我的账号" : "团队账号",
-                    value: rows.length,
-                    target: "accounts",
-                    Icon: KeyRound,
-                  },
-                  {
-                    label: employee ? "工具平台" : "已分配员工",
-                    value: employee
-                      ? new Set(rows.map((a) => a.name)).size
-                      : new Set(rows.map((a) => a.ownerId).filter(Boolean))
-                          .size,
-                    target: employee ? "accounts" : "people",
-                    Icon: employee ? Boxes : Users,
-                  },
-                  {
-                    label: "月度订阅费用",
-                    value: money(monthly(rows)),
-                    target: employee ? "accounts" : "costs",
-                    Icon: Wallet,
-                  },
-                ].map(({ label, value, target, Icon }) => (
-                  <Link key={label} href={href(target)}>
-                    <div>
-                      <small>{label}</small>
-                      <strong>{value}</strong>
-                    </div>
-                    <Icon size={20} />
-                  </Link>
-                ))}
-              </nav>
-              <div className={styles.columns}>
-                <section>
-                  <h2>
-                    待处理事项 <sup>{totalPending}</sup>
-                  </h2>
-                  {!totalPending && <p>暂无待处理事项。</p>}
-                  {requests.map((r) => (
-                    <Link
-                      className="task"
-                      key={"request-" + r.id}
-                      href={requestUrl(true, r.id)}
-                    >
-                      <ClipboardList size={18} />
-                      <div>
-                        {r.tool}申请<small>申请人 · {r.applicant.name}</small>
-                      </div>
-                      <small data-review>待我处理 ›</small>
-                    </Link>
-                  ))}
-                  {(employee
-                    ? pending
-                    : [...pending].sort(
-                        (a, b) =>
-                          Number(b.state === "待审核") -
-                          Number(a.state === "待审核"),
-                      )
-                  ).map((t) => (
-                    <a
-                      className="task"
-                      key={t.id}
-                      href={
-                        !employee &&
-                        t.assignee.employment === "离职交接中" &&
-                        ["return", "rotation"].includes(t.kind)
-                          ? href("people") +
-                            "&id=" +
-                            employeeNumber(t.employeeId) +
-                            "#handoff-" +
-                            t.id
-                          : href("tasks") + "&id=" + t.id
-                      }
-                    >
-                      <ClipboardList size={18} />
-                      <div>
-                        {t.title}
-                        <small>负责人 · {t.assignee.name}</small>
-                      </div>
-                      <small data-review={!employee && t.state === "待审核"}>
-                        {!employee && t.state === "待审核"
-                          ? "待我审核"
-                          : t.state}
-                      </small>
-                    </a>
-                  ))}
-                </section>
-                <div>
-                  {!employee && (
-                    <section>
-                      <h2>员工索引</h2>
-                      {roster.map((p) => (
-                        <Link
-                          key={p.id}
-                          className="attention"
-                          href={href("people") + "&id=" + employeeNumber(p.id)}
-                        >
-                          {p.name}
-                          <small>
-                            {p.employment}　{employeeNumber(p.id)} ›
-                          </small>
-                        </Link>
-                      ))}
-                      <Link className="text-action" href={href("people")}>
-                        查看员工名册 ›
-                      </Link>
-                    </section>
-                  )}
-                  <section>
-                    <h2>需要关注</h2>
-                    {["即将续费", "闲置"].map((f) => (
-                      <Link
-                        className="attention"
-                        key={f}
-                        href={
-                          href("accounts") + "&filter=" + encodeURIComponent(f)
-                        }
-                      >
-                        {f === "即将续费" ? "7 天内到期及已到期" : f + "账号"}
-                        <b>
-                          {
-                            rows.filter((a) =>
-                              f === "即将续费" ? dueSoon(a.renew) : !a.owner,
-                            ).length
-                          }{" "}
-                          项 ›
-                        </b>
-                      </Link>
-                    ))}
-                    {rows
-                      .filter((a) => dueSoon(a.renew))
-                      .sort((a, b) => a.renew.localeCompare(b.renew))
-                      .map((a) => (
-                        <Link
-                          className="attention"
-                          key={a.id}
-                          href={
-                            href("accounts") + "&id=" + encodeURIComponent(a.id)
-                          }
-                        >
-                          {a.name} · {a.id}
-                          <b>
-                            {a.renew} {a.renew < today() ? "已到期" : "到期"} ›
-                          </b>
-                        </Link>
-                      ))}
-                  </section>
-                </div>
+              <div className="team-workbench">
+                {employee ? (
+                  <ActivityFeed user={user} />
+                ) : (<>
+                  <div className="overview-metrics">
+                    {[[mailUrl("pending","全部"),"待处理事务",count],[href("people"),"员工总数",peopleCount],[mailUrl("pending","订阅提醒"),"已到期及近七天续费",due.length],[base+"?view=costs","每月订阅费用",money(monthly(rows))]].map(([url,label,value])=><Link href={String(url)} key={label}><small>{label}</small><strong>{value}</strong></Link>)}
+                  </div>
+                  {renewalCalendar}
+                  <ActivityFeed user={user}/>
+                </>)}{" "}
               </div>
             </>
           )}

@@ -15,6 +15,7 @@ export function HandoffForm({
   staff?: boolean;
 }) {
   const [invalid, setInvalid] = useState(false);
+  const [recipient, setRecipient] = useState("");
   return (
     <form
       onSubmit={(e) => {
@@ -41,7 +42,11 @@ export function HandoffForm({
       {admin && task.kind === "return" && (
         <label>
           收回后交给
-          <select name="recipient">
+          <select
+            name="recipient"
+            value={recipient}
+            onChange={(e) => setRecipient(e.target.value)}
+          >
             <option value="">公司账号池</option>
             {recipients.map((p) => (
               <option key={p.id} value={p.id}>
@@ -49,6 +54,22 @@ export function HandoffForm({
               </option>
             ))}
           </select>
+        </label>
+      )}
+      {admin && task.kind === "return" && !recipient && (
+        <label>
+          收回后的订阅
+          <select name="disposition" required defaultValue="">
+            <option value="">选择已确认的处理结果</option>
+            <option value="keep">继续付费，留给团队使用</option>
+            <option value="stop">已在服务商平台停订（须无共用人）</option>
+          </select>
+        </label>
+      )}
+      {admin && task.kind === "computerReturn" && (
+        <label>
+          <input type="checkbox" required name="received" />
+          已收到这台电脑
         </label>
       )}
       {admin && task.kind === "rotation" && (
@@ -79,7 +100,7 @@ export function HandoffForm({
           <Submit operation="approve" busyLabel="正在通过…">
             审核通过
           </Submit>
-          {task.kind !== "rotation" && (
+          {!["rotation", "computerReturn"].includes(task.kind ?? "") && (
             <Submit operation="return" busyLabel="正在退回…">
               退回补充
             </Submit>

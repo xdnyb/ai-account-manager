@@ -12,8 +12,10 @@ model Employee {
   inviteDigest String? @unique
   inviteExpires DateTime?
   role String @default("employee")
+  departedOn String @default("")
   employment String @default("在职")
   passwordHash String?
+  logins DeviceLogin[]
   sessions Session[]
   requests ToolRequest[]
   assignments Handoff[]
@@ -21,6 +23,13 @@ model Employee {
   accounts AiAccount[]
 }
 model AiAccount {
+  returnedFromId Int?
+  departurePayment String @default("")
+  registrant String @default("")
+  payer String @default("")
+  billing String @default("active")
+  reviewKey String @default("")
+  logins DeviceLogin[]
   shared SharedAccess[]
   id Int @id @default(autoincrement())
   code String? @unique
@@ -99,4 +108,14 @@ model SharedAccess {
   employee Employee @relation(fields:[employeeId], references:[id],onDelete:Cascade)
   account AiAccount @relation(fields:[accountId], references:[id],onDelete:Cascade)
   @@id([employeeId,accountId])
+}
+
+model DeviceLogin {
+  id Int @id @default(autoincrement())
+  accountId Int
+  employeeId Int?
+  label String
+  account AiAccount @relation(fields:[accountId], references:[id], onDelete:Cascade)
+  employee Employee? @relation(fields:[employeeId], references:[id], onDelete:SetNull)
+  @@unique([accountId,employeeId,label])
 }

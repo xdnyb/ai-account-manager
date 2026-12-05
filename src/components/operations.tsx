@@ -1,13 +1,16 @@
+import { DateField } from "./calendar";
+import { resourceUrl } from "./relations";
+import { Assignee } from "./account-detail";
 import { CostBreakdown } from "./cost-breakdown";
 import { ActionDialog } from "./action-dialog";
 import { deviceDirectory } from "@/lib/devices";
 import { relationUrl } from "./relations";
 import { employeeNumber } from "@/lib/employee-number";
-import Link from "next/link";
+import {WorkspaceLink as Link} from "./workspace-link";
 import { db } from "@/lib/session";
 import { ledger } from "@/lib/ledger";
 import { type Account, money } from "@/lib/mock";
-import { today } from "@/lib/dates";
+import { today, dueSoon } from "@/lib/dates";
 import {
   addStaff,
   changeAccount,
@@ -34,10 +37,14 @@ export async function Staff({
       shared: {
         include: { account: { select: { code: true, platform: true } } },
       },
-      _count: { select: { accounts: true } },
+      _count: { select: {
+        accounts: true,
+        requests: { where: { state: "待处理" } },
+        assignments: { where: { state: { in: ["待处理", "已退回", "待审核"] } } },
+      } },
       assignments: {
         where: {
-          kind: { in: ["return", "rotation"] },
+          kind: { in: ["return", "rotation", "computerReturn"] },
           state: { in: ["待处理", "已退回", "待审核"] },
         },
         orderBy: { id: "asc" },
@@ -46,6 +53,7 @@ export async function Staff({
     orderBy: { id: "desc" },
   });
   const devices = await deviceDirectory(accounts);
+  people.sort((a,b)=>Number(a.employment==="已离职")-Number(b.employment==="已离职"));
   const person =
     people.find((p) => employeeNumber(p.id) === id || p.email === id) ??
     (people.filter((p) => p.name === id).length === 1
@@ -56,7 +64,7 @@ export async function Staff({
   if (id && !person)
     return (
       <section>
-        <Link href="/workspace?view=people">‹ 返回员工名册</Link>
+        <Link back href="/workspace?view=people">‹ 返回员工名册</Link>
         <p>没有找到这位员工。</p>
       </section>
     );
@@ -75,7 +83,10 @@ export async function Staff({
                 <fieldset>
                   <legend>入职需要分配的账号</legend>
                   {accounts
-                    .filter((a) => !a.ownerId)
+                    .filter(
+                      (a) =>
+                        a.billing !== "stopped" && !a.ownerId && !a.sharedCount,
+                    )
                     .map((a) => (
                       <label key={a.id}>
                         <input
@@ -86,9 +97,10 @@ export async function Staff({
                         {a.name} · {a.plan} · {a.id}
                       </label>
                     ))}
-                  {!accounts.some((a) => !a.ownerId) && (
-                    <p>暂无闲置账号，可先建档后分配。</p>
-                  )}
+                  {!accounts.some(
+                    (a) =>
+                      a.billing !== "stopped" && !a.ownerId && !a.sharedCount,
+                  ) && <p>暂无闲置账号，可先建档后分配。</p>}
                 </fieldset>
                 <Submit>创建员工</Submit>
               </form>
@@ -132,11 +144,16 @@ export async function Staff({
                 p.shared.some((v) => v.accountId === a.dbId),
             );
             const equipment = devices.filter(
-              (d) =>
-                d.holderId === p.id ||
-                d.accounts.some((a) => a.ownerId === p.id),
+              (d) => d.holderId === p.id || d.users.includes(p.id),
             );
-            if (!id)
+            if (!id) {
+              const owned = assigned.filter(a => a.ownerId === p.id);
+              const renewals = owned.filter(a => a.fee > 0 && dueSoon(a.renew));
+              const attention = [
+                p._count.requests && `待审批申请 · ${p._count.requests} 项`,
+                p._count.assignments && `待交接 · ${p._count.assignments} 项`,
+                renewals.length && `待续费 · ${renewals.map(a => a.id).join("、")}`,
+              ].filter(Boolean);
               return (
                 <Link
                   key={p.id}
@@ -147,27 +164,25 @@ export async function Staff({
                     <span className="directory-emoji" aria-hidden>
                       🧑‍💼
                     </span>
-                    <small>{p.employment}</small>
+                    <small data-employment={p.employment}>{p.employment}</small>
                   </div>
                   <strong>{p.name}</strong>
                   <small>
                     {employeeNumber(p.id)}
                     {p.role === "admin" && " · 管理员"}
                   </small>
-                  <span>
-                    套餐 ·{" "}
-                    {[
-                      ...new Set(assigned.map((a) => a.name + " " + a.plan)),
-                    ].join("、") || "暂无"}
-                  </span>
-                  <span>
-                    设备 · {equipment.map((d) => d.label).join("、") || "暂无"}
-                  </span>
+                  {attention.length ? <div className="staff-attention">
+                    {attention.map(text=><span key={String(text)}>{text}</span>)}
+                  </div> : <div className="staff-usage">
+                    <span>负责账号月费 <b>{money(owned.reduce((sum,a)=>sum+a.fee,0))}</b></span>
+                    <span>领用或使用 <b>{equipment.length} 台设备</b></span>
+                  </div>}
                 </Link>
               );
+            }
             return (
               <article key={p.id}>
-                <Link className="text-action" href="/workspace?view=people">
+                <Link back className="text-action" href="/workspace?view=people">
                   ‹ 返回员工名册
                 </Link>
                 <div className="person-header">
@@ -178,7 +193,7 @@ export async function Staff({
                     <h1>{p.name}</h1>
                     <small>
                       {employeeNumber(p.id)} ·{" "}
-                      {p.role === "admin" ? "管理员" : "员工"} · {p.employment}
+                      {p.role === "admin" ? "管理员" : "员工"} · <span data-employment={p.employment}>{p.employment}</span>
                     </small>
                   </div>
                   {p.role !== "admin" && p.employment === "在职" && (
@@ -194,9 +209,7 @@ export async function Staff({
                             />
                             <p>
                               {identity} ·
-                              {p._count.accounts
-                                ? "将为名下账号发起退回任务，全部审核完成后停用登录。"
-                                : "已登记的共用账号会自动生成改密任务。若无待办将立即停用登录。"}
+                              系统将核对账号退回、共用账号改密和已发放电脑。全部处理后停用登录。
                             </p>
                             <fieldset>
                               <legend>补充未登记的共用账号</legend>
@@ -258,7 +271,12 @@ export async function Staff({
                                 </option>
                                 <optgroup label="分配专属账号">
                                   {accounts
-                                    .filter((a) => !a.ownerId && !a.sharedCount)
+                                    .filter(
+                                      (a) =>
+                                        a.billing !== "stopped" &&
+                                        !a.ownerId &&
+                                        !a.sharedCount,
+                                    )
                                     .map((a) => (
                                       <option
                                         key={a.id}
@@ -271,7 +289,10 @@ export async function Staff({
                                 <optgroup label="加入共用账号">
                                   {accounts
                                     .filter(
-                                      (a) => a.ownerId && !assigned.includes(a),
+                                      (a) =>
+                                        a.billing !== "stopped" &&
+                                        a.ownerId &&
+                                        !assigned.includes(a),
                                     )
                                     .map((a) => (
                                       <option
@@ -287,8 +308,12 @@ export async function Staff({
                             </label>
                             {accounts.some(
                               (a) =>
-                                (!a.ownerId && !a.sharedCount) ||
-                                (a.ownerId && !assigned.includes(a)),
+                                (a.billing !== "stopped" &&
+                                  !a.ownerId &&
+                                  !a.sharedCount) ||
+                                (a.billing !== "stopped" &&
+                                  a.ownerId &&
+                                  !assigned.includes(a)),
                             ) ? (
                               <Submit>确认分配</Submit>
                             ) : (
@@ -302,7 +327,7 @@ export async function Staff({
                       <Link
                         className="resource-row"
                         key={a.id}
-                        href={url("accounts", a.id)}
+                        href={resourceUrl("账号", a.id)}
                       >
                         <span>
                           <strong>
@@ -330,7 +355,7 @@ export async function Staff({
                       <Link
                         className="resource-row"
                         key={d.id}
-                        href={url("devices", d.id)}
+                        href={resourceUrl("设备", d.id)}
                       >
                         <strong>{d.label}</strong>
                         <span>
@@ -352,7 +377,9 @@ export async function Staff({
                           <b>
                             {task.kind === "rotation"
                               ? "共用账号改密"
-                              : "账号退回"}{" "}
+                              : task.kind === "computerReturn"
+                                ? "电脑归还"
+                                : "账号退回"}{" "}
                             · {task.account}
                           </b>
                           <p>
@@ -390,112 +417,38 @@ export async function Staff({
     </>
   );
 }
-export async function AccountOperations({
-  account: a,
-  error,
-}: {
-  account?: Account;
-  error?: string;
-}) {
-  const people = await db.employee.findMany({
-    where: { employment: "在职" },
-    select: { id: true, name: true, email: true },
-  });
-  const assignee = (
-    <label>
-      使用员工
-      <select required={!!a} name="employeeId">
-        <option value="">{a ? "选择员工" : "暂不分配"}</option>
-        {people.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name} · {employeeNumber(p.id)}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-  const identity = a && (
-    <>
-      <input type="hidden" name="assetId" value={a.dbId} />
-      <input type="hidden" name="code" value={a.id} />
-    </>
-  );
+export function AccountOperations({ error }: { error?: string }) {
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      {error && <p role="alert">未保存。请检查金额、日期和当前分配状态。</p>}
-      {!a ? (
-        <ActionDialog title="新建 AI 账号">
-          <form className="request-form mt-4" action={changeAccount}>
-            <label>
-              工具名称
-              <input name="platform" required maxLength={80} />
-            </label>
-            <label>
-              订阅方案
-              <input name="plan" required maxLength={80} />
-            </label>
-            <label>
-              月费（元）
-              <input name="fee" type="number" min="0" step=".01" required />
-            </label>
-            <label>
-              下次到期日
-              <input name="due" type="date" required />
-            </label>
-            {assignee}
-            <Submit operation="new">登记账号</Submit>
-          </form>
-        </ActionDialog>
-      ) : (
-        <>
-          <ActionDialog title={a.owner ? "退回账号" : "分配账号"}>
-            <form className="request-form mt-4" action={changeAccount}>
-              {identity}
-              {a.owner ? (
-                <p>向 {a.owner} 发起退回请求，管理员审核通过后释放账号。</p>
-              ) : (
-                assignee
-              )}
-              <Submit operation={a.owner ? "return" : "assign"}>
-                {a.owner ? "发起退回任务" : "确认分配"}
-              </Submit>
-            </form>
-          </ActionDialog>
-          <ActionDialog title="登记续费付款">
-            <form className="request-form mt-4" action={changeAccount}>
-              {identity}
-              <input type="hidden" name="cycle" value={a.renew} />
-              <label>
-                实付金额（元）
-                <input
-                  name="fee"
-                  type="number"
-                  defaultValue={a.fee}
-                  min="0"
-                  step=".01"
-                  required
-                />
-              </label>
-              <label>
-                付款日期
-                <input
-                  name="paidOn"
-                  type="date"
-                  defaultValue={today()}
-                  max={today()}
-                  required
-                />
-              </label>
-              <label>
-                新的到期日
-                <input name="due" type="date" required />
-              </label>
-              <Submit operation="renew">保存付款并更新到期日</Submit>
-            </form>
-          </ActionDialog>
-        </>
-      )}
-    </div>
+    <>
+      {error && <p role="alert">未保存，请检查账号信息。</p>}
+      <ActionDialog title="新建 AI 账号">
+        <form className="request-form mt-4" action={changeAccount}>
+          <label>
+            工具名称
+            <input name="platform" required maxLength={80} />
+          </label>
+          <label>
+            订阅方案
+            <input name="plan" required maxLength={80} />
+          </label>
+          <label>
+            月费（元）
+            <input name="fee" type="number" min="0" step=".01" required />
+          </label>
+          <DateField name="due" label="下次到期日" />
+          <label>
+            注册名义
+            <input name="registrant" required maxLength={160} />
+          </label>
+          <label>
+            付款方
+            <input name="payer" required maxLength={160} />
+          </label>
+          <Assignee />
+          <Submit operation="new">登记账号</Submit>
+        </form>
+      </ActionDialog>
+    </>
   );
 }
 export async function Costs({
@@ -527,7 +480,7 @@ export async function Costs({
   const total = items.reduce((sum, a) => sum + a.cents, 0) / 100;
   const idle =
     rows
-      .filter((a) => !a.ownerId && !a.sharedCount)
+      .filter((a) => a.billing !== "stopped" && !a.ownerId && !a.sharedCount)
       .reduce((sum, a) => sum + Math.round(a.fee * 100), 0) / 100;
   return (
     <>
@@ -565,13 +518,7 @@ export async function Costs({
           <form className="flex flex-wrap items-center gap-2">
             <input type="hidden" name="view" value="costs" />
             <input type="hidden" name="id" value={label} />
-            <input
-              aria-label="付款月份"
-              type="month"
-              name="filter"
-              defaultValue={selected}
-              required
-            />
+            <DateField label="付款月份" name="filter" months initial={selected} />
             <button className="text-action">查看</button>
           </form>
         </div>

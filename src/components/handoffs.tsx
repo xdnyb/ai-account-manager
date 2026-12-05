@@ -1,6 +1,6 @@
 import { HandoffForm } from "./handoff-form";
 import { employeeNumber } from "@/lib/employee-number";
-import Link from "next/link";
+import {WorkspaceLink as Link} from "./workspace-link";
 import { db } from "@/lib/session";
 import { ledger } from "@/lib/ledger";
 import { handoff } from "@/app/actions";
@@ -34,7 +34,7 @@ export async function Handoffs({
       {error && <p role="alert">操作未保存。请检查输入和当前任务状态。</p>}
       {id ? (
         <section>
-          <Link href={base}>‹ 返回任务列表</Link>
+          <Link back href={base}>‹ 返回任务列表</Link>
           {t ? (
             <>
               <h2>{t.title}</h2>
@@ -42,7 +42,8 @@ export async function Handoffs({
                 {t.state} · 负责人 {t.assignee.name}
               </p>
               <p>
-                账号 {t.account} · 发起人 {t.createdBy}
+                {t.kind === "computerReturn" ? "电脑" : "账号"} {t.account} ·
+                发起人 {t.createdBy}
               </p>
               {t.result && <p>员工处理结果：{t.result}</p>}
               {t.reviewedBy && (
@@ -50,7 +51,8 @@ export async function Handoffs({
                   最近审核人：{t.reviewedBy}　{t.review}
                 </p>
               )}
-              {((t.employeeId === user.id && ["待处理", "已退回"].includes(t.state)) ||
+              {((t.employeeId === user.id &&
+                ["待处理", "已退回"].includes(t.state)) ||
                 (admin && t.state === "待审核")) && (
                 <HandoffForm
                   task={t}

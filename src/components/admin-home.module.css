@@ -60,7 +60,7 @@
   font-weight: 600;
 }
 .amount a:hover {
-  text-decoration: underline;
+  color: var(--action-hover);
 }
 .breakdown {
   align-self: center;
@@ -182,7 +182,7 @@
   min-height: 42px;
   padding: 0 14px;
   border-radius: 7px;
-  background: #3859b3;
+  background: var(--action-blue);
   color: white;
   font-weight: 600;
 }

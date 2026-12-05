@@ -66,7 +66,9 @@ async function setup() {
         due,
         employeeId: person ? person.id : null,
         provider: platform === "Claude" ? "Anthropic" : "OpenAI",
-        device,
+        ...(device && person
+          ? { logins: { create: { employeeId: person.id, label: device } } }
+          : {}),
       },
     });
   }

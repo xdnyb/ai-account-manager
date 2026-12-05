@@ -1,0 +1,320 @@
+.proto-picker {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(10, 10, 10, 0.82);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  backdrop-filter: blur(12px) saturate(1.4);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08) inset,
+    0 8px 24px rgba(0, 0, 0, 0.24),
+    0 2px 6px rgba(0, 0, 0, 0.12);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.proto-picker-highlight {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* The slide is enabled only after first paint (data-ready), so load doesn't animate. */
+.proto-picker[data-ready] .proto-picker-highlight {
+  transition:
+    transform 250ms cubic-bezier(0.23, 1, 0.32, 1),
+    width 250ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .proto-picker[data-ready] .proto-picker-highlight {
+    transition: none;
+  }
+}
+
+.proto-picker-item {
+  position: relative; /* sits above the highlight */
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    color 150ms ease-out,
+    transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .proto-picker-item:hover {
+    color: rgba(255, 255, 255, 0.85);
+  }
+}
+
+.proto-picker-item:active {
+  transform: scale(0.97);
+}
+
+.proto-picker-item:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.4);
+  outline-offset: 2px;
+}
+
+.proto-picker-item[data-active] {
+  color: #fff;
+}
+
+.proto-picker-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.proto-picker-replay {
+  padding: 0 10px;
+  font-size: 14px;
+}
+
+.proto-picker[data-position="top"] {
+  bottom: auto;
+  top: 24px;
+}
+.lp {
+  min-height: 100vh;
+  background: #f3f5fa;
+  color: #202942;
+  padding-bottom: 84px;
+}
+.lp main {
+  max-width: 1100px;
+  margin: auto;
+  padding: 38px clamp(16px, 4vw, 48px);
+}
+.lp-bar {
+  height: 58px;
+  padding: 0 5%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: white;
+  border-bottom: 1px solid #dce2ed;
+}
+.lp-bar strong,
+.lp-controls,
+.lp-row,
+.lp-tools,
+.lp-task > button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.lp-bar svg,
+.lp-grid svg,
+.lp-icon {
+  color: #5264a6;
+}
+.lp h1 {
+  font-size: clamp(26px, 3vw, 36px);
+  margin-bottom: 18px;
+}
+.lp h2 {
+  font-size: 22px;
+}
+.lp h3 {
+  font-size: 14px;
+  font-weight: 650;
+  padding: 14px 18px;
+  color: #475576;
+}
+.lp section,
+.lp-task,
+.lp-grid > button {
+  background: white;
+  border: 1px solid #dce2ed;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 3px 12px -9px #293d65;
+}
+.lp-task {
+  margin-bottom: 26px;
+}
+.lp-task > button {
+  width: 100%;
+  padding: 14px 18px;
+  text-align: left;
+}
+.lp-task b {
+  color: #735027;
+}
+.lp-task span {
+  flex: 1;
+}
+.lp-task > div {
+  padding: 0 18px 14px;
+}
+.lp-task > div button,
+.lp-tools button {
+  padding: 7px 10px;
+  border-radius: 6px;
+  color: #374d94;
+  background: #ecf0fc;
+}
+.lp-controls {
+  margin: 14px 0;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.lp-controls > div {
+  background: #e7ebf4;
+  padding: 3px;
+  border-radius: 9px;
+}
+.lp-controls button {
+  padding: 6px 13px;
+  color: #546179;
+}
+.lp-controls button[aria-pressed="true"] {
+  border-radius: 7px;
+  background: white;
+  color: #273e80;
+  box-shadow: 0 1px 4px #17294520;
+}
+.lp-controls input,
+.lp-controls select {
+  padding: 7px 10px;
+  background: white;
+  border: 1px solid #d3dae7;
+  border-radius: 7px;
+  max-width: 100%;
+}
+.lp-split,
+.lp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.lp-row {
+  width: 100%;
+  text-align: start;
+  padding: 14px 18px;
+  border-top: 1px solid #e8ebf2;
+  min-width: 0;
+}
+.lp-row > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lp-row small,
+.lp-grid small {
+  display: block;
+}
+.lp-row em {
+  font-style: normal;
+  font-size: 13px;
+  color: #55617a;
+}
+.lp-icon {
+  background: #eef1fa;
+  padding: 8px;
+  border-radius: 8px;
+}
+.lp-info > h2,
+.lp-info > b,
+.lp-info > p,
+.lp-info > small {
+  display: block;
+  margin: 6px 18px;
+}
+.lp-info > small {
+  padding-top: 12px;
+}
+.lp-info {
+  padding-bottom: 12px;
+}
+.lp-info > h3 {
+  margin-top: 16px;
+}
+.lp-placeholder {
+  padding: 36px 20px;
+}
+.lp-tools {
+  padding: 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.lp-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+.lp-grid > button {
+  padding: 20px;
+  text-align: left;
+}
+.lp-grid small {
+  margin-block: 20px 4px;
+}
+.lp-grid b {
+  display: block;
+  margin-top: 22px;
+  color: #42578b;
+}
+.lp-branch {
+  margin-left: clamp(6px, 2vw, 24px);
+  border-left: 2px solid #c7d1ef;
+  background: #f8f9fc;
+}
+.lp-branch p {
+  margin: 0;
+  padding: 8px 16px;
+}
+.lp button:focus-visible {
+  outline: 2px solid #4f63ae;
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .lp-row:hover,
+  .lp-grid > button:hover,
+  .lp-task > button:hover {
+    background: #eef2fb;
+  }
+}
+@media (max-width: 700px) {
+  .lp-split {
+    grid-template-columns: 1fr;
+  }
+  .lp-split:has(.lp-info) > section:last-child {
+    grid-row: 1;
+  }
+  .lp main {
+    padding-top: 20px;
+  }
+  .lp-row {
+    padding: 12px 10px;
+  }
+  .lp-controls {
+    gap: 6px;
+  }
+  .lp-controls input {
+    width: 100%;
+  }
+}

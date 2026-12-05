@@ -1,6 +1,6 @@
 import { ActionDialog } from "./action-dialog";
 import { computerNumbers } from "@/lib/computer-numbers";
-import Link from "next/link";
+import {WorkspaceLink as Link} from "./workspace-link";
 import { db } from "@/lib/session";
 import { requestUrl } from "@/lib/request-url";
 import { employeeNumber } from "@/lib/employee-number";
@@ -29,7 +29,7 @@ export async function ToolRequests({
     if (!r)
       return (
         <section>
-          找不到这份申请。 <Link href={requestUrl(admin)}>返回列表</Link>
+          找不到这份申请。 <Link back href={requestUrl(admin)}>返回列表</Link>
         </section>
       );
     const open = admin && r.state === "待处理";
@@ -45,13 +45,18 @@ export async function ToolRequests({
     const accounts =
       open && r.kind === "account"
         ? await db.aiAccount.findMany({
-            where: { platform: r.tool, employeeId: null },
+            where: {
+              platform: r.tool,
+              employeeId: null,
+              shared: { none: {} },
+              billing: { not: "stopped" },
+            },
             orderBy: { id: "asc" },
           })
         : [];
     return (
       <section className="grid gap-3">
-        <Link className="text-action" href={requestUrl(admin)}>
+        <Link back className="text-action" href={requestUrl(admin)}>
           ‹ 返回申请列表
         </Link>
         <h2>

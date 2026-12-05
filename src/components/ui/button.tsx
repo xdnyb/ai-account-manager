@@ -10,7 +10,7 @@ export function Button({
   return (
     <Component
       className={cn(
-        "inline-flex items-center justify-center rounded-lg bg-[#394ea1] px-5 py-3 font-medium text-white hover:bg-[#293b84]",
+        "inline-flex items-center justify-center rounded-lg bg-[var(--action-blue)] px-5 py-3 font-medium text-white hover:bg-[var(--action-hover)]",
         className,
       )}
       {...props}

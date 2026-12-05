@@ -1,3 +1,4 @@
+import { today } from "./dates";
 import type { Prisma } from "@prisma/client";
 export async function finishDeparture(
   tx: Prisma.TransactionClient,
@@ -6,13 +7,17 @@ export async function finishDeparture(
   if (await tx.aiAccount.count({ where: { employeeId } })) return;
   if (
     await tx.handoff.count({
-      where: { employeeId, kind: "rotation", state: { not: "已完成" } },
+      where: {
+        employeeId,
+        kind: { in: ["rotation", "computerReturn"] },
+        state: { not: "已完成" },
+      },
     })
   )
     return;
   const done = await tx.employee.updateMany({
     where: { id: employeeId, employment: "离职交接中" },
-    data: { employment: "已离职" },
+    data: { employment: "已离职", departedOn: today() },
   });
   if (done.count) {
     await tx.session.deleteMany({ where: { employeeId } });

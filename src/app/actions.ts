@@ -140,7 +140,7 @@ export async function handoff(form: FormData) {
         tx,
         user,
         "发起交接",
-        title + " · " + account + " → " + employeeNumber(employeeId),
+        title + " · " + account + " → " + employeeNumber(employeeId) + " · 交接 #" + task.id,
       );
       return task;
     });
@@ -176,6 +176,22 @@ export async function handoff(form: FormData) {
         })))
     )
       return { count: 0 };
+    const disposition = field(form, "disposition");
+    if (
+      current?.kind === "computerReturn" &&
+      (!approve || field(form, "received") !== "on")
+    )
+      return { count: 0 };
+    if (current?.kind === "return" && approve && !recipient) {
+      if (!["keep", "stop"].includes(disposition)) return { count: 0 };
+      if (
+        disposition === "stop" &&
+        (await tx.sharedAccess.count({
+          where: { accountId: current.assetId! },
+        }))
+      )
+        return { count: 0 };
+    }
     const changed = await tx.handoff.updateMany({
       where: {
         id,
@@ -188,16 +204,61 @@ export async function handoff(form: FormData) {
         state: submit ? "待审核" : approve ? "已完成" : "已退回",
         ...(submit
           ? { result: note }
-          : { review: note, reviewedBy: employeeNumber(user.id) }),
+          : {
+              review:
+                approve && current?.kind === "return"
+                  ? [
+                      note,
+                      recipient
+                        ? "移交给 " + employeeNumber(recipient)
+                        : disposition === "stop"
+                          ? "已在平台停订"
+                          : "公司账号池继续付费",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : note,
+              reviewedBy: employeeNumber(user.id),
+            }),
       },
     });
     if (changed.count && approve) {
       const task = await tx.handoff.findUniqueOrThrow({ where: { id } });
+      if (task.kind === "computerReturn") {
+        await tx.toolRequest.update({
+          where: {
+            id: task.assetId!,
+            employeeId: task.employeeId,
+            state: "已发放",
+          },
+          data: {
+            state: "已归还",
+            deviceTag: null,
+            outcome: "电脑已归还 · " + task.account,
+          },
+        });
+        await finishDeparture(tx, task.employeeId);
+      }
       if (task.kind === "return") {
         await tx.aiAccount.update({
           where: { id: task.assetId!, employeeId: task.employeeId },
-          data: { employeeId: recipient || null, device: "" },
+          data: {
+            returnedFromId: recipient ? null : task.employeeId,
+            departurePayment: "",
+            employeeId: recipient || null,
+            device: "",
+            billing:
+              !recipient && disposition === "stop" ? "stopped" : "active",
+            reviewKey: "",
+          },
         });
+        await tx.deviceLogin.deleteMany({
+          where: { accountId: task.assetId!, employeeId: task.employeeId },
+        });
+        if (recipient)
+          await tx.sharedAccess.deleteMany({
+            where: { accountId: task.assetId!, employeeId: recipient },
+          });
         await finishDeparture(tx, task.employeeId);
       }
     }
@@ -207,6 +268,12 @@ export async function handoff(form: FormData) {
           where: {
             employeeId: current.employeeId,
             accountId: current.assetId!,
+          },
+        });
+        await tx.deviceLogin.deleteMany({
+          where: {
+            accountId: current.assetId!,
+            employeeId: current.employeeId,
           },
         });
         await finishDeparture(tx, current.employeeId);
@@ -225,8 +292,12 @@ export async function handoff(form: FormData) {
           " · " +
           employeeNumber(current.employeeId) +
           (approve && current.kind === "return"
-            ? " → " + (recipient ? employeeNumber(recipient) : "公司账号池")
-            : ""),
+            ? " → " +
+              (recipient
+                ? employeeNumber(recipient)
+                : "公司账号池 · " +
+                  (disposition === "stop" ? "已在平台停订" : "继续付费"))
+            : "") + " · 交接 #" + current.id,
       );
     }
     return changed;
@@ -305,12 +376,24 @@ export async function reviewRequest(form: FormData) {
           const accountId = Number(field(form, "accountId"));
           if (!Number.isSafeInteger(accountId)) return false;
           const account = await tx.aiAccount.findFirst({
-            where: { id: accountId, employeeId: null, platform: req.tool },
+            where: {
+              id: accountId,
+              employeeId: null,
+              shared: { none: {} },
+              billing: { not: "stopped" },
+              platform: req.tool,
+            },
           });
           if (!account) return false;
           const changed = await tx.aiAccount.updateMany({
             where: { id: accountId, employeeId: null },
-            data: { employeeId: req.employeeId },
+            data: {
+              employeeId: req.employeeId,
+              billing: "active",
+              reviewKey: "",
+              returnedFromId: null,
+              departurePayment: "",
+            },
           });
           if (!changed.count) return false;
           outcome = "已分配账号 · " + (account.code ?? "DB-" + account.id);

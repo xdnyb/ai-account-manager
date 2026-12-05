@@ -1,7 +1,7 @@
 import { localTestLogins } from "@/lib/test-logins";
 import { LoginFields } from "@/components/login-fields";
 import { employeeNumber } from "@/lib/employee-number";
-import { Boxes } from "lucide-react";
+
 import { Submit } from "@/components/submit";
 import { rememberedUser } from "@/lib/session";
 import { login, quickLogin, forgetLogin } from "../actions";
@@ -16,20 +16,9 @@ export default async function Login({
     localTestLogins(),
   ]);
   return (
-    <main className="login">
-      <section className="intro">
-        <div>
-          <Boxes size={56} strokeWidth={1.2} />
-          <h1>
-            团队 AI 账号
-            <br />
-            管理工作台
-          </h1>
-          <p>集中查看团队的工具账号、使用费用与交接事项。</p>
-        </div>
-      </section>
+    <main className="login-centered">
       <section className="loginform">
-        <h2>登录工作台</h2>
+        <h1>登录工作台</h1>
         {!accounts.length && remembered && (
           <div className="saved-login">
             <form action={quickLogin}>

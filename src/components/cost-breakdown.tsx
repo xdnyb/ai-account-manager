@@ -1,6 +1,8 @@
 "use client";
+import { SpendingChart } from "./spending-chart";
 import { useState } from "react";
-import Link from "next/link";
+import { resourceUrl } from "./relations";
+import {WorkspaceLink as Link} from "./workspace-link";
 import { ChevronDown } from "lucide-react";
 import { money } from "@/lib/mock";
 
@@ -41,6 +43,7 @@ export function CostBreakdown({
   if (!ranking.length) return <p>暂无订阅账号。</p>;
   return (
     <div className="cost-ranking">
+      <SpendingChart groups={ranking.map(g=>({name:g.name,total:g.cents/100}))} tools={dimension==="按工具"}/>
       {ranking.map(({ name, items, cents }) => (
         <div key={name}>
           <button
@@ -50,11 +53,6 @@ export function CostBreakdown({
             onClick={() => expand(expanded === name ? "" : name)}
           >
             <span>{name}</span>
-            <span className="cost-track" aria-hidden>
-              <i
-                style={{ width: (100 * cents) / (ranking[0].cents || 1) + "%" }}
-              />
-            </span>
             <b>{money(cents / 100)}</b>
             <ChevronDown size={16} />
           </button>
@@ -65,8 +63,7 @@ export function CostBreakdown({
                   className="resource-row"
                   key={item.code}
                   href={
-                    "/workspace?view=accounts&id=" +
-                    encodeURIComponent(item.code)
+                    resourceUrl("账号", item.code)
                   }
                 >
                   <span>
