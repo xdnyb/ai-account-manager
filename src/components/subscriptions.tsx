@@ -14,7 +14,7 @@ export function Spend({ rows }: { rows: Account[] }) {
   const total = monthly(rows);
   return <section className="subscription-summary">
     <div><h2>月度订阅费用</h2><strong className="subscription-total">{money(total)}</strong><small>{today().slice(0,7)} · 人民币 / 月</small></div>
-    <SpendingChart groups={groups} ring />
+    <SpendingChart groups={groups.map(g => ({ ...g, accounts: g.items.map(a => ({ code: a.id, plan: a.plan, fee: a.fee, href: relationUrl("/workspace", "accounts", a.id) })) }))} />
   </section>;
 }
 export function Subscriptions({

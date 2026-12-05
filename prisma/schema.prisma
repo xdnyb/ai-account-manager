@@ -8,6 +8,7 @@ datasource db {
 model Employee {
   id Int @id @default(autoincrement())
   name String
+  jobTitle String @default("")
   email String? @unique
   inviteDigest String? @unique
   inviteExpires DateTime?
@@ -118,4 +119,9 @@ model DeviceLogin {
   account AiAccount @relation(fields:[accountId], references:[id], onDelete:Cascade)
   employee Employee? @relation(fields:[employeeId], references:[id], onDelete:SetNull)
   @@unique([accountId,employeeId,label])
+}
+
+model Workstation {
+  device String @id
+  seat Int @unique
 }

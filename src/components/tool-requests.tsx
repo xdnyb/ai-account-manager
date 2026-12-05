@@ -142,10 +142,10 @@ export async function ToolRequests({
   });
   return (
     <>
-      <section>
-        <div className="flex items-center justify-between gap-3">
+      <section className="request-history">
+        <div className="request-history-heading">
           <h2>{admin ? "员工资源申请" : "我的申请记录"}</h2>
-          <ActionDialog title="申请账号或电脑">
+          <ActionDialog title="申请账号或电脑" triggerLabel="新建申请">
             <form className="request-form" action={submitToolRequest}>
               <label>
                 申请资源
@@ -172,7 +172,7 @@ export async function ToolRequests({
         {error && <p role="alert">提交失败，请确认在职状态并填写用途。</p>}
         {!requests.length && <p>暂无申请记录。</p>}
         {requests.map((r) => (
-          <Link className="attention" key={r.id} href={requestUrl(admin, r.id)}>
+          <Link className="request-history-card" key={r.id} href={requestUrl(admin, r.id)}>
             <span>
               {r.tool}申请 · {r.applicant.name} · #{r.id}
             </span>

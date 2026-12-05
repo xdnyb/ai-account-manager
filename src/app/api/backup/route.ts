@@ -12,6 +12,7 @@ export async function GET() {
     );
     return {
       version: 2,
+      workstations: await tx.workstation.findMany(),
       deviceLogins: await tx.deviceLogin.findMany(),
       exportedAt: new Date(),
       employees: await tx.employee.findMany({
@@ -20,6 +21,7 @@ export async function GET() {
           name: true,
           email: true,
           role: true,
+          jobTitle: true,
           departedOn: true,
           employment: true,
         },

@@ -1,3 +1,5 @@
+import { StaffJobField } from "./staff-job-field";
+import { jobGroups, jobGroup } from "@/lib/staff-jobs";
 import { DateField } from "./calendar";
 import { resourceUrl } from "./relations";
 import { Assignee } from "./account-detail";
@@ -13,6 +15,7 @@ import { type Account, money } from "@/lib/mock";
 import { today, dueSoon } from "@/lib/dates";
 import {
   addStaff,
+  changeStaffJob,
   changeAccount,
   offboard,
   assignStaffAccount,
@@ -68,6 +71,313 @@ export async function Staff({
         <p>没有找到这位员工。</p>
       </section>
     );
+  const departments = [...jobGroups,
+    { name: "待分组", key: "unknown", color: "#a4acb6", tools: "" },
+    { name: "已离职", key: "departed", color: "#a4acb6", tools: "" },
+  ];
+  function renderPerson(p: typeof people[number]) {
+    const identity = p.name + " · " + employeeNumber(p.id);
+    const count = p._count.accounts;
+    const event =
+      receipt?.split("-")[1] === String(p.id)
+        ? receipt.split("-")[0]
+        : "";
+    const message =
+      event === "job" ? "岗位已更新。" : event === "assigned"
+        ? "账号已添加到使用中的账号。"
+        : event === "created"
+          ? "已创建" + identity
+          : p.employment === "已离职"
+            ? identity + " 已完成离职，系统登录已停用。"
+            : event === "approved"
+              ? "本项已收回，还剩 " + count + " 个账号。"
+              : event === "returned"
+                ? "已退回，等待员工补充。"
+                : "已开始离职交接。";
+    const assigned = accounts.filter(
+      (a) =>
+        a.ownerId === p.id ||
+        p.shared.some((v) => v.accountId === a.dbId),
+    );
+    const equipment = devices.filter(
+      (d) => d.holderId === p.id || d.users.includes(p.id),
+    );
+    if (!id) {
+      const owned = assigned.filter(a => a.ownerId === p.id);
+      const renewals = owned.filter(a => a.fee > 0 && dueSoon(a.renew));
+      const attention = [
+        p._count.requests && `待审批申请 · ${p._count.requests} 项`,
+        p._count.assignments && `待交接 · ${p._count.assignments} 项`,
+        renewals.length && `待续费 · ${renewals.map(a => a.id).join("、")}`,
+      ].filter(Boolean);
+      return (
+        <Link
+          key={p.id}
+          className="directory-card"
+          href={url("people", employeeNumber(p.id))}
+        >
+          <div className="directory-top">
+            <span className="directory-emoji" aria-hidden>
+              {jobGroup(p.jobTitle)?.emoji || "🧑‍💼"}
+            </span>
+            <small data-employment={p.employment}>{p.employment}</small>
+          </div>
+          <strong>{p.name}</strong>
+          {p.jobTitle && <span>{p.jobTitle}</span>}
+          <small>
+            {employeeNumber(p.id)}
+            {p.role === "admin" && " · 管理员"}
+          </small>
+          {attention.length ? <div className="staff-attention">
+            {attention.map(text=><span key={String(text)}>{text}</span>)}
+          </div> : <div className="staff-usage">
+            <span>负责账号月费 <b>{money(owned.reduce((sum,a)=>sum+a.fee,0))}</b></span>
+            <span>领用或使用 <b>{equipment.length} 台设备</b></span>
+          </div>}
+          {assigned.length > 0 && <small>已分配 · {[...new Set(assigned.map(a => a.name))].join("、")}</small>}
+        </Link>
+      );
+    }
+    return (
+      <article key={p.id}>
+        <Link back className="text-action" href="/workspace?view=people">
+          ‹ 返回员工名册
+        </Link>
+        <div className="person-header">
+          <span className="directory-emoji" aria-hidden>
+            {jobGroup(p.jobTitle)?.emoji || "🧑‍💼"}
+          </span>
+          <div>
+            <h1>{p.name}</h1>
+            <p>{jobGroup(p.jobTitle)?.name || "待分组"}{p.jobTitle && " · " + p.jobTitle}</p>
+            <small>
+              {employeeNumber(p.id)} ·{" "}
+              {p.role === "admin" ? "管理员" : "员工"} · <span data-employment={p.employment}>{p.employment}</span>
+            </small>
+          </div>
+          <ActionDialog title="编辑岗位">
+            <form className="request-form" action={changeStaffJob}>
+              <input type="hidden" name="employeeId" value={p.id} />
+              <StaffJobField initial={p.jobTitle} />
+              <Submit>保存岗位</Submit>
+            </form>
+          </ActionDialog>
+          {p.role !== "admin" && p.employment === "在职" && (
+            <details className="person-menu">
+              <summary>更多操作</summary>
+              <div>
+                <ActionDialog title="办理离职">
+                  <form className="request-form" action={offboard}>
+                    <input
+                      type="hidden"
+                      name="employeeId"
+                      value={p.id}
+                    />
+                    <p>
+                      {identity} ·
+                      系统将核对账号退回、共用账号改密和已发放电脑。全部处理后停用登录。
+                    </p>
+                    <fieldset>
+                      <legend>补充未登记的共用账号</legend>
+                      <p>
+                        勾选需要改密的账号。每项由管理员确认后才能办结离职。
+                      </p>
+                      {accounts.map((a) => (
+                        <label className="block" key={a.id}>
+                          <input
+                            type="checkbox"
+                            name="rotate"
+                            value={a.dbId}
+                          />{" "}
+                          {a.name} · {a.id}
+                        </label>
+                      ))}
+                    </fieldset>
+                    <Submit>
+                      {count
+                        ? "为" +
+                          p.name +
+                          "发起 " +
+                          count +
+                          " 项账号交接"
+                        : "确认办理离职"}
+                    </Submit>
+                  </form>
+                </ActionDialog>
+              </div>
+            </details>
+          )}
+        </div>
+        <div
+          className={
+            "person-resources" +
+            (p.employment === "离职交接中" ? " review-desk" : "")
+          }
+        >
+          {event && <p role="status">{message}</p>}
+          <div>
+            <div className="resource-heading">
+              <h3>使用中的账号</h3>
+              {p.employment === "在职" && (
+                <ActionDialog title="分配账号">
+                  <form
+                    action={assignStaffAccount}
+                    className="request-form"
+                  >
+                    <input
+                      type="hidden"
+                      name="employeeId"
+                      value={p.id}
+                    />
+                    <label>
+                      为{p.name}选择账号
+                      <select required name="selection" defaultValue="">
+                        <option value="" disabled>
+                          选择分配方式及账号
+                        </option>
+                        <optgroup label="分配专属账号">
+                          {accounts
+                            .filter(
+                              (a) =>
+                                a.billing !== "stopped" &&
+                                !a.ownerId &&
+                                !a.sharedCount,
+                            )
+                            .map((a) => (
+                              <option
+                                key={a.id}
+                                value={"primary:" + a.dbId}
+                              >
+                                {a.name} {a.plan} · {a.id}
+                              </option>
+                            ))}
+                        </optgroup>
+                        <optgroup label="加入共用账号">
+                          {accounts
+                            .filter(
+                              (a) =>
+                                a.billing !== "stopped" &&
+                                a.ownerId &&
+                                !assigned.includes(a),
+                            )
+                            .map((a) => (
+                              <option
+                                key={a.id}
+                                value={"shared:" + a.dbId}
+                              >
+                                {a.name} {a.plan} · {a.id}（{a.owner}
+                                负责）
+                              </option>
+                            ))}
+                        </optgroup>
+                      </select>
+                    </label>
+                    {accounts.some(
+                      (a) =>
+                        (a.billing !== "stopped" &&
+                          !a.ownerId &&
+                          !a.sharedCount) ||
+                        (a.billing !== "stopped" &&
+                          a.ownerId &&
+                          !assigned.includes(a)),
+                    ) ? (
+                      <Submit>确认分配</Submit>
+                    ) : (
+                      <p>暂无可分配的账号。</p>
+                    )}
+                  </form>
+                </ActionDialog>
+              )}
+            </div>
+            {assigned.map((a) => (
+              <Link
+                className="resource-row"
+                key={a.id}
+                href={resourceUrl("账号", a.id)}
+              >
+                <span>
+                  <strong>
+                    {a.name} {a.plan}
+                  </strong>
+                  <small>{a.id}</small>
+                </span>
+                <span>
+                  {a.ownerId === p.id
+                    ? a.sharedCount
+                      ? "主要负责人"
+                      : "专属"
+                    : "共用"}
+                  　›
+                </span>
+              </Link>
+            ))}
+            {!assigned.length && <p>暂无账号</p>}
+          </div>
+          <div>
+            <div className="resource-heading">
+              <h3>领用与使用的设备</h3>
+            </div>
+            {equipment.map((d) => (
+              <Link
+                className="resource-row"
+                key={d.id}
+                href={resourceUrl("设备", d.id)}
+              >
+                <strong>{d.label}</strong>
+                <span>
+                  {d.holderId === p.id ? "已领用" : "账号使用设备"}　›
+                </span>
+              </Link>
+            ))}
+            {!equipment.length && <p>暂无设备</p>}
+          </div>
+          {p.employment === "离职交接中" && (
+            <div id="person-handoff">
+              <h3>离职交接 · {p.assignments.length} 项待处理</h3>
+              {p.assignments.map((task) => (
+                <div
+                  key={task.id}
+                  id={"handoff-" + task.id}
+                  className="review-entry"
+                >
+                  <b>
+                    {task.kind === "rotation"
+                      ? "共用账号改密"
+                      : task.kind === "computerReturn"
+                        ? "电脑归还"
+                        : "账号退回"}{" "}
+                    · {task.account}
+                  </b>
+                  <p>
+                    {task.state === "待处理"
+                      ? "等待员工提交退回结果"
+                      : task.state === "待审核"
+                        ? "待管理员审核"
+                        : "待员工补充"}
+                  </p>
+                  {task.result && <p>员工处理结果：{task.result}</p>}
+                  {task.review && <p>上次审核意见：{task.review}</p>}
+                  {task.state === "待审核" && (
+                    <HandoffForm
+                      task={task}
+                      admin
+                      staff
+                      recipients={people
+                        .filter(
+                          (v) =>
+                            v.id !== p.id && v.employment === "在职",
+                        )
+                        .map(({ id, name }) => ({ id, name }))}
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </article>
+    );
+  }
   return (
     <>
       <section>
@@ -80,6 +390,7 @@ export async function Staff({
                   姓名
                   <input name="name" required maxLength={80} />
                 </label>
+                <StaffJobField />
                 <fieldset>
                   <legend>入职需要分配的账号</legend>
                   {accounts
@@ -109,7 +420,7 @@ export async function Staff({
         )}
         {error && (
           <p role="alert">
-            {error === "assignment"
+            {error === "job" ? "请选择有效岗位。" : error === "assignment"
               ? "分配未保存，请重新选择可用账号。"
               : error === "review"
                 ? "审核未保存。退回时请填写原因，并确认交接仍待审核。"
@@ -118,301 +429,21 @@ export async function Staff({
                   : "请输入 1 至 80 个字符的姓名。"}
           </p>
         )}
-        <div className={id ? undefined : "directory-grid"}>
-          {(person ? [person] : people).map((p) => {
-            const identity = p.name + " · " + employeeNumber(p.id);
-            const count = p._count.accounts;
-            const event =
-              receipt?.split("-")[1] === String(p.id)
-                ? receipt.split("-")[0]
-                : "";
-            const message =
-              event === "assigned"
-                ? "账号已添加到使用中的账号。"
-                : event === "created"
-                  ? "已创建" + identity
-                  : p.employment === "已离职"
-                    ? identity + " 已完成离职，系统登录已停用。"
-                    : event === "approved"
-                      ? "本项已收回，还剩 " + count + " 个账号。"
-                      : event === "returned"
-                        ? "已退回，等待员工补充。"
-                        : "已开始离职交接。";
-            const assigned = accounts.filter(
-              (a) =>
-                a.ownerId === p.id ||
-                p.shared.some((v) => v.accountId === a.dbId),
-            );
-            const equipment = devices.filter(
-              (d) => d.holderId === p.id || d.users.includes(p.id),
-            );
-            if (!id) {
-              const owned = assigned.filter(a => a.ownerId === p.id);
-              const renewals = owned.filter(a => a.fee > 0 && dueSoon(a.renew));
-              const attention = [
-                p._count.requests && `待审批申请 · ${p._count.requests} 项`,
-                p._count.assignments && `待交接 · ${p._count.assignments} 项`,
-                renewals.length && `待续费 · ${renewals.map(a => a.id).join("、")}`,
-              ].filter(Boolean);
-              return (
-                <Link
-                  key={p.id}
-                  className="directory-card"
-                  href={url("people", employeeNumber(p.id))}
-                >
-                  <div className="directory-top">
-                    <span className="directory-emoji" aria-hidden>
-                      🧑‍💼
-                    </span>
-                    <small data-employment={p.employment}>{p.employment}</small>
-                  </div>
-                  <strong>{p.name}</strong>
-                  <small>
-                    {employeeNumber(p.id)}
-                    {p.role === "admin" && " · 管理员"}
-                  </small>
-                  {attention.length ? <div className="staff-attention">
-                    {attention.map(text=><span key={String(text)}>{text}</span>)}
-                  </div> : <div className="staff-usage">
-                    <span>负责账号月费 <b>{money(owned.reduce((sum,a)=>sum+a.fee,0))}</b></span>
-                    <span>领用或使用 <b>{equipment.length} 台设备</b></span>
-                  </div>}
-                </Link>
-              );
-            }
-            return (
-              <article key={p.id}>
-                <Link back className="text-action" href="/workspace?view=people">
-                  ‹ 返回员工名册
-                </Link>
-                <div className="person-header">
-                  <span className="directory-emoji" aria-hidden>
-                    🧑‍💼
-                  </span>
-                  <div>
-                    <h1>{p.name}</h1>
-                    <small>
-                      {employeeNumber(p.id)} ·{" "}
-                      {p.role === "admin" ? "管理员" : "员工"} · <span data-employment={p.employment}>{p.employment}</span>
-                    </small>
-                  </div>
-                  {p.role !== "admin" && p.employment === "在职" && (
-                    <details className="person-menu">
-                      <summary>更多操作</summary>
-                      <div>
-                        <ActionDialog title="办理离职">
-                          <form className="request-form" action={offboard}>
-                            <input
-                              type="hidden"
-                              name="employeeId"
-                              value={p.id}
-                            />
-                            <p>
-                              {identity} ·
-                              系统将核对账号退回、共用账号改密和已发放电脑。全部处理后停用登录。
-                            </p>
-                            <fieldset>
-                              <legend>补充未登记的共用账号</legend>
-                              <p>
-                                勾选需要改密的账号。每项由管理员确认后才能办结离职。
-                              </p>
-                              {accounts.map((a) => (
-                                <label className="block" key={a.id}>
-                                  <input
-                                    type="checkbox"
-                                    name="rotate"
-                                    value={a.dbId}
-                                  />{" "}
-                                  {a.name} · {a.id}
-                                </label>
-                              ))}
-                            </fieldset>
-                            <Submit>
-                              {count
-                                ? "为" +
-                                  p.name +
-                                  "发起 " +
-                                  count +
-                                  " 项账号交接"
-                                : "确认办理离职"}
-                            </Submit>
-                          </form>
-                        </ActionDialog>
-                      </div>
-                    </details>
-                  )}
-                </div>
-                <div
-                  className={
-                    "person-resources" +
-                    (p.employment === "离职交接中" ? " review-desk" : "")
-                  }
-                >
-                  {event && <p role="status">{message}</p>}
-                  <div>
-                    <div className="resource-heading">
-                      <h3>使用中的账号</h3>
-                      {p.employment === "在职" && (
-                        <ActionDialog title="分配账号">
-                          <form
-                            action={assignStaffAccount}
-                            className="request-form"
-                          >
-                            <input
-                              type="hidden"
-                              name="employeeId"
-                              value={p.id}
-                            />
-                            <label>
-                              为{p.name}选择账号
-                              <select required name="selection" defaultValue="">
-                                <option value="" disabled>
-                                  选择分配方式及账号
-                                </option>
-                                <optgroup label="分配专属账号">
-                                  {accounts
-                                    .filter(
-                                      (a) =>
-                                        a.billing !== "stopped" &&
-                                        !a.ownerId &&
-                                        !a.sharedCount,
-                                    )
-                                    .map((a) => (
-                                      <option
-                                        key={a.id}
-                                        value={"primary:" + a.dbId}
-                                      >
-                                        {a.name} {a.plan} · {a.id}
-                                      </option>
-                                    ))}
-                                </optgroup>
-                                <optgroup label="加入共用账号">
-                                  {accounts
-                                    .filter(
-                                      (a) =>
-                                        a.billing !== "stopped" &&
-                                        a.ownerId &&
-                                        !assigned.includes(a),
-                                    )
-                                    .map((a) => (
-                                      <option
-                                        key={a.id}
-                                        value={"shared:" + a.dbId}
-                                      >
-                                        {a.name} {a.plan} · {a.id}（{a.owner}
-                                        负责）
-                                      </option>
-                                    ))}
-                                </optgroup>
-                              </select>
-                            </label>
-                            {accounts.some(
-                              (a) =>
-                                (a.billing !== "stopped" &&
-                                  !a.ownerId &&
-                                  !a.sharedCount) ||
-                                (a.billing !== "stopped" &&
-                                  a.ownerId &&
-                                  !assigned.includes(a)),
-                            ) ? (
-                              <Submit>确认分配</Submit>
-                            ) : (
-                              <p>暂无可分配的账号。</p>
-                            )}
-                          </form>
-                        </ActionDialog>
-                      )}
-                    </div>
-                    {assigned.map((a) => (
-                      <Link
-                        className="resource-row"
-                        key={a.id}
-                        href={resourceUrl("账号", a.id)}
-                      >
-                        <span>
-                          <strong>
-                            {a.name} {a.plan}
-                          </strong>
-                          <small>{a.id}</small>
-                        </span>
-                        <span>
-                          {a.ownerId === p.id
-                            ? a.sharedCount
-                              ? "主要负责人"
-                              : "专属"
-                            : "共用"}
-                          　›
-                        </span>
-                      </Link>
-                    ))}
-                    {!assigned.length && <p>暂无账号</p>}
-                  </div>
-                  <div>
-                    <div className="resource-heading">
-                      <h3>领用与使用的设备</h3>
-                    </div>
-                    {equipment.map((d) => (
-                      <Link
-                        className="resource-row"
-                        key={d.id}
-                        href={resourceUrl("设备", d.id)}
-                      >
-                        <strong>{d.label}</strong>
-                        <span>
-                          {d.holderId === p.id ? "已领用" : "账号使用设备"}　›
-                        </span>
-                      </Link>
-                    ))}
-                    {!equipment.length && <p>暂无设备</p>}
-                  </div>
-                  {p.employment === "离职交接中" && (
-                    <div id="person-handoff">
-                      <h3>离职交接 · {p.assignments.length} 项待处理</h3>
-                      {p.assignments.map((task) => (
-                        <div
-                          key={task.id}
-                          id={"handoff-" + task.id}
-                          className="review-entry"
-                        >
-                          <b>
-                            {task.kind === "rotation"
-                              ? "共用账号改密"
-                              : task.kind === "computerReturn"
-                                ? "电脑归还"
-                                : "账号退回"}{" "}
-                            · {task.account}
-                          </b>
-                          <p>
-                            {task.state === "待处理"
-                              ? "等待员工提交退回结果"
-                              : task.state === "待审核"
-                                ? "待管理员审核"
-                                : "待员工补充"}
-                          </p>
-                          {task.result && <p>员工处理结果：{task.result}</p>}
-                          {task.review && <p>上次审核意见：{task.review}</p>}
-                          {task.state === "待审核" && (
-                            <HandoffForm
-                              task={task}
-                              admin
-                              staff
-                              recipients={people
-                                .filter(
-                                  (v) =>
-                                    v.id !== p.id && v.employment === "在职",
-                                )
-                                .map(({ id, name }) => ({ id, name }))}
-                            />
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </article>
-            );
+        {person ? renderPerson(person) : <div className="staff-departments">
+          {departments.map(group => {
+            const members = people.filter(p => p.employment === "已离职"
+              ? group.key === "departed"
+              : (jobGroup(p.jobTitle)?.key || "unknown") === group.key);
+            if (!members.length) return null;
+            return <article key={group.key} className="staff-department">
+              <div className="department-heading" style={{ borderInlineStartColor: group.color }}>
+                <h3>{group.name}<small>{members.length} 人</small></h3>
+                {group.tools && <p>工具参考 · {group.tools}</p>}
+              </div>
+              <div className="directory-grid">{members.map(renderPerson)}</div>
+            </article>;
           })}
-        </div>
+        </div>}
       </section>
     </>
   );

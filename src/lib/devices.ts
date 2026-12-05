@@ -1,13 +1,16 @@
+import type { Prisma } from "@prisma/client";
 import type { Account } from "./mock";
 import { db } from "./session";
 
-export async function deviceDirectory(rows: Account[], employeeId?: number) {
-  const issued = await db.toolRequest.findMany({
+export async function deviceDirectory(rows: Account[], employeeId?: number, client: Prisma.TransactionClient = db) {
+  const issued = await client.toolRequest.findMany({
     where: { employeeId, kind: "computer", state: "已发放" },
+    orderBy: { id: "asc" },
     include: { applicant: { select: { name: true } } },
   });
   const devices = issued.map((r) => ({
-    id: "issued-" + r.id,
+    id: r.deviceTag || "issued-" + r.id,
+    legacyId: "issued-" + r.id,
     label: r.deviceTag || "公司电脑",
     holder: r.applicant.name,
     holderId: r.employeeId as number | null,
@@ -28,6 +31,7 @@ export async function deviceDirectory(rows: Account[], employeeId?: number) {
       if (!device) {
         device = {
           id: label,
+          legacyId: "",
           label,
           holder: "",
           holderId: null,

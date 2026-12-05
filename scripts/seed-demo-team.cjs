@@ -21,6 +21,20 @@ async function expand(tx) {
   }
   console.log("新增人员、电脑、账号各", additions.length);
 }
+async function ensureAdminDevice(tx) {
+  const admin = await tx.employee.findFirst({ where: { role: "admin", employment: "在职" }, orderBy: { id: "asc" } });
+  if (!admin) return;
+  const issued = await tx.toolRequest.findMany({ where: { kind: "computer" } });
+  const logins = await tx.deviceLogin.findMany({ select: { employeeId: true, label: true } });
+  if (issued.some(r => r.employeeId === admin.id && r.state === "已发放") || logins.some(l => l.employeeId === admin.id)) return;
+  const tags = new Set([...issued.map(r => r.deviceTag), ...logins.map(l => l.label.split("·")[0].trim())]);
+  let index = 1;
+  const tagFor = n => "PC-" + String(n).padStart(3, "0");
+  while (tags.has(tagFor(index))) index++;
+  const tag = tagFor(index);
+  await tx.toolRequest.create({ data: { employeeId: admin.id, kind: "computer", tool: "公司电脑", reason: "办公领用", state: "已发放", deviceTag: tag, outcome: tag } });
+}
+
 // Amounts are sample monthly budgets for the demo, not provider quotes.
 async function expandPortfolio(tx) {
   const issued = await tx.toolRequest.findMany({
@@ -76,4 +90,14 @@ db.$transaction(async tx => {
   await tx.toolRequest.updateMany({where:{reason:"演示数据 · 入职领用"},data:{reason:"入职领用"}});
   await expand(tx);
   await expandPortfolio(tx);
+  await ensureAdminDevice(tx);
+  const sampleJobs = [
+    [1, "管理员", "初级IT支持"], [2, "林晓", "全栈开发"], [3, "周宁", "运营"],
+    [4, "小白", "文案助理"], [5, "陈禾", "视频剪辑"], [6, "沈悦", "运营助理"],
+    [7, "方远", "拍摄 + AI 影像"], [8, "顾言", "产品开发助理"],
+    [9, "唐宁", "财务助理"], [10, "许知", "全栈设计师"],
+  ];
+  for (const [id, name, jobTitle] of sampleJobs) {
+    await tx.employee.updateMany({ where: { id, name, jobTitle: "" }, data: { jobTitle } });
+  }
 }).catch(err => { console.error(err); process.exitCode = 1; }).finally(() => db.$disconnect());

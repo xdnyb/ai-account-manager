@@ -8,6 +8,7 @@ import { adminViews } from "@/lib/workspace";
 type Props = Omit<ComponentProps<typeof Link>, "href"> & {
   href: string;
   back?: boolean;
+  sourceLabel?: string;
 };
 function readTrail(value: string | null): string[] {
   try {
@@ -26,12 +27,14 @@ function title(query: string) {
     id = p.get("id"),
     view = p.get("view") || "overview";
   if (id && p.get("sourceName")) return p.get("sourceName");
+  if (view === "devices" && /^issued-\d+$/.test(id || "")) return "设备详情";
   if (id && view !== "costs") return (view === "tasks" ? "任务 " : "") + id;
   return adminViews[view as keyof typeof adminViews] || "工作台";
 }
 export function WorkspaceLink({
   href,
   back = false,
+  sourceLabel,
   children,
   ...props
 }: Props) {
@@ -41,6 +44,7 @@ export function WorkspaceLink({
   const source = trail.at(-1);
   function destination(current: string) {
     const origin = new URLSearchParams(current);
+    if (sourceLabel) origin.set("sourceName", sourceLabel);
     origin.delete("trail");
     origin.delete("error");
     origin.delete("receipt");

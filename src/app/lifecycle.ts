@@ -9,6 +9,7 @@ import { employeeNumber } from "@/lib/employee-number";
 import { currentUser, db } from "@/lib/session";
 import { validDate, today } from "@/lib/dates";
 import { finishDeparture } from "@/lib/departure";
+import { jobGroup } from "@/lib/staff-jobs";
 import { staffReceipt } from "@/lib/staff-receipt";
 const text = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 async function admin() {
@@ -22,9 +23,11 @@ export async function addStaff(f: FormData) {
   const actor = await admin();
   const name = text(f, "name");
   if (!name || name.length > 80) redirect(staff + "&error=invalid");
+  const jobTitle = text(f, "jobTitle");
+  if (jobTitle && !jobGroup(jobTitle)) redirect(staff + "&error=job");
   const ids = [...new Set(f.getAll("initialAccount").map(Number))];
   const person = await db.$transaction(async (tx) => {
-    const person = await tx.employee.create({ data: { name } });
+    const person = await tx.employee.create({ data: { name, jobTitle } });
     const assigned = await tx.aiAccount.updateMany({
       where: {
         id: { in: ids },
@@ -53,6 +56,18 @@ export async function addStaff(f: FormData) {
     return person;
   });
   redirect(staffReceipt(person.id, "created"));
+}
+
+export async function changeStaffJob(f: FormData) {
+  const actor = await admin();
+  const id = Number(text(f, "employeeId"));
+  const title = text(f, "jobTitle");
+  if (!Number.isSafeInteger(id) || (title && !jobGroup(title))) redirect(staff + "&error=job");
+  await db.$transaction(async tx => {
+    const person = await tx.employee.update({ where: { id }, data: { jobTitle: title } });
+    await record(tx, actor, "更新岗位", person.name + " · " + employeeNumber(id) + " · " + (title || "待分组"));
+  });
+  redirect(staff + "&id=" + employeeNumber(id) + "&receipt=job-" + id);
 }
 
 export async function assignStaffAccount(f: FormData) {

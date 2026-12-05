@@ -1,3 +1,5 @@
+import { ChevronDown } from "lucide-react";
+
 export function LoginFields({
   accounts,
   initialNumber,
@@ -9,7 +11,7 @@ export function LoginFields({
     return (
       <label>
         选择登录身份
-        <select
+        <span className="identity-select"><select
           name="testNumber"
           defaultValue={initialNumber ?? accounts[0].number}
         >
@@ -18,7 +20,7 @@ export function LoginFields({
               {a.label}
             </option>
           ))}
-        </select>
+        </select><ChevronDown size={16} aria-hidden="true" /></span>
       </label>
     );
   return (

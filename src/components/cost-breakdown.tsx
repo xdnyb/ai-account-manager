@@ -41,9 +41,14 @@ export function CostBreakdown({
     (a, b) => b.cents - a.cents || a.name.localeCompare(b.name, "zh-CN"),
   );
   if (!ranking.length) return <p>暂无订阅账号。</p>;
+  if (dimension === "按工具" && ranking.some(g => g.cents > 0)) {
+    return <SpendingChart groups={ranking.map(g => ({
+      name: g.name, total: g.cents / 100,
+      accounts: g.items.map(item => ({ code: item.code, plan: item.plan, fee: item.cents / 100, href: resourceUrl("账号", item.code) })),
+    }))} />;
+  }
   return (
     <div className="cost-ranking">
-      <SpendingChart groups={ranking.map(g=>({name:g.name,total:g.cents/100}))} tools={dimension==="按工具"}/>
       {ranking.map(({ name, items, cents }) => (
         <div key={name}>
           <button
